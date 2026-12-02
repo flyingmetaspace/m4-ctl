@@ -482,6 +482,7 @@ pub async fn export_diagnostics(
 }
 
 /// Show the saved file in the platform file manager.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
 fn reveal(target: &std::path::Path) {
     #[cfg(target_os = "macos")]
     {
@@ -496,6 +497,8 @@ fn reveal(target: &std::path::Path) {
             .arg(format!("/select,{}", target.display()))
             .spawn();
     }
+    // Linux file managers have no portable "select this file" call that works
+    // across desktops, so the export just saves the file there.
 }
 
 /// Replace every `AA:BB:CC:DD:EE:FF` with a placeholder.
