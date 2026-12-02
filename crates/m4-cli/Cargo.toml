@@ -1,0 +1,17 @@
+[package]
+name = "m4-cli"
+description = "m4ctl - control the Sennheiser MOMENTUM 4 from the command line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "m4ctl"
+path = "src/main.rs"
+
+[dependencies]
+m4-core.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+m4-transport.workspace = true

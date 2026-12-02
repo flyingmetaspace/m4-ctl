@@ -1,79 +1,174 @@
 import * as React from "react";
-import { VolumeX, Volume2, AudioWaveform, Wind, Zap, Wifi, WifiOff, Download } from "lucide-react";
-import headphonesImage from "../../headphones_nobg.png";
+import {
+  AudioWaveform,
+  Bluetooth,
+  Download,
+  FingerprintPattern,
+  Loader2,
+  RefreshCw,
+  Settings2,
+  SlidersHorizontal,
+  Terminal,
+  VolumeX,
+  Wind,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Slider } from "@/components/ui/slider";
-import { Select } from "@/components/ui/select";
-import { Toggle } from "@/components/ui/toggle";
-import { Profiles } from "@/components/Profiles";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Switch } from "@/components/ui/switch";
+import { BipolarSlider } from "@/components/ui/bipolar-slider";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { Equalizer, SoundCheck } from "@/components/Equalizer";
+import { Behavior, Devices } from "@/components/Panels";
 import { cn } from "@/lib/utils";
 import { translations, type Language } from "@/lib/translations";
-import type { AmbientMode, DesktopAction } from "@/lib/bridge";
+import { api } from "@/lib/tauri";
 import { usePreferences } from "@/hooks/usePreferences";
 import { useHeadphones } from "@/hooks/useHeadphones";
+import { colourLabel, headphoneArt, resolveColour } from "@/lib/headphones";
 
-const ANTIWIND_LEVELS = [
-  { value: "0", key: "off" },
-  { value: "1", key: "max" },
-  { value: "2", key: "auto" },
-] as const;
+const TABS = ["controls", "equalizer", "behavior", "devices", "settings", "diagnostics"] as const;
+type Tab = (typeof TABS)[number];
 
-function Section({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
+const TAB_ICONS: Record<Tab, LucideIcon> = {
+  controls: SlidersHorizontal,
+  equalizer: AudioWaveform,
+  behavior: FingerprintPattern,
+  devices: Bluetooth,
+  settings: Settings2,
+  diagnostics: Terminal,
+};
+
+function Meta({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-white/10 bg-card p-4 shadow-sm">
-      <h2 className="mb-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-        {title}
-      </h2>
-      {children}
-    </section>
+    <div className="flex min-w-0 flex-col">
+      <span className="label-caps">{label}</span>
+      <span
+        className="mt-0.5 truncate text-[13px] font-medium tabular text-foreground"
+        title={typeof value === "string" ? value : undefined}
+      >
+        {value}
+      </span>
+    </div>
   );
 }
 
-function RoundButton({
-  icon,
-  label,
-  active,
-  disabled,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  active?: boolean;
-  disabled?: boolean;
-  onClick?: () => void;
-}) {
+function StatusDot({ status }: { status: string }) {
+  const connected = status === "connected";
+  const connecting = status === "connecting";
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-pressed={!!active}
-      className="flex flex-col items-center gap-2 disabled:opacity-40"
-    >
+    <span className="relative flex h-2 w-2 items-center justify-center">
+      {connecting ? (
+        <span className="absolute h-2 w-2 animate-pulse-ring rounded-full bg-muted-foreground" />
+      ) : null}
       <span
         className={cn(
-          "flex h-16 w-16 items-center justify-center rounded-full transition-colors",
-          active
-            ? "bg-primary text-white shadow-[0_0_20px_rgba(124,110,246,0.4)]"
-            : "bg-secondary text-muted-foreground hover:bg-secondary/80"
+          "relative h-2 w-2 rounded-full transition-colors duration-300",
+          connected ? "bg-foreground" : connecting ? "bg-muted-foreground" : "bg-muted-foreground/40",
         )}
-      >
-        {icon}
-      </span>
-      <span
-        className={cn(
-          "text-xs font-medium",
-          active ? "text-primary" : "text-muted-foreground"
-        )}
-      >
-        {label}
-      </span>
-    </button>
+      />
+    </span>
+  );
+}
+
+/**
+ * One two-sided slider, as in the official app: the centre is zero. Left of it
+ * is ANC (up to 100%), right of it is transparency (up to 100%).
+ * The device's raw level is 0 = strongest ANC, 50 = neutral, 100 = full
+ * transparency.
+ */
+function NoiseBalance({
+  level,
+  disabled,
+  ancLabel,
+  transparencyLabel,
+  onCommit,
+}: {
+  level: number;
+  disabled: boolean;
+  ancLabel: string;
+  transparencyLabel: string;
+  onCommit: (level: number) => void;
+}) {
+  const raw = Math.min(100, Math.max(0, Math.round(level)));
+  const [dragging, setDragging] = React.useState(false);
+  const [local, setLocal] = React.useState(raw);
+  const committed = React.useRef<number | null>(null);
+
+  // Follow the device value unless the user is mid-drag or a commit is still
+  // waiting for the verified read-back.
+  React.useEffect(() => {
+    if (dragging) return;
+    if (committed.current !== null) {
+      if (raw === committed.current) committed.current = null;
+      else return;
+    }
+    setLocal(raw);
+  }, [raw, dragging]);
+
+  const anc = local < 50 ? (50 - local) * 2 : 0;
+  const transparency = local > 50 ? (local - 50) * 2 : 0;
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-border/60 bg-background/40 px-3 py-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <span
+          className={cn(
+            "text-xs tabular transition-colors duration-200",
+            anc > 0 ? "font-medium text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {ancLabel} {anc}%
+        </span>
+        <span
+          className={cn(
+            "text-xs tabular transition-colors duration-200",
+            transparency > 0 ? "font-medium text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {transparency}% {transparencyLabel}
+        </span>
+      </div>
+      <BipolarSlider
+        aria-label={`${ancLabel} / ${transparencyLabel}`}
+        value={[local]}
+        min={0}
+        max={100}
+        step={1}
+        disabled={disabled}
+        onPointerDown={() => {
+          if (!disabled) setDragging(true);
+        }}
+        onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => setDragging(false)}
+        onValueChange={([value]) => setLocal(value)}
+        onValueCommit={([value]) => {
+          setDragging(false);
+          if (value !== raw) {
+            committed.current = value;
+            onCommit(value);
+          }
+        }}
+      />
+    </div>
   );
 }
 
@@ -82,218 +177,401 @@ export default function App() {
   const { language, setLanguage } = prefs;
   const t = translations[language];
   const headphones = useHeadphones(t);
-  const { bridgeReady, status, statusText, mode, antiwind,
-    transparency, setTransparency, deviceState, busy, recovering, log, connected, customControlsDisabled,
-    setAmbientMode, setAntiwindLevel,
-    commitTransparencyLevel, onInteractionChange } = headphones;
-  const [tab, setTab] = React.useState<"controls" | "settings" | "diagnostics">("controls");
+  const {
+    status,
+    statusText,
+    deviceState,
+    mode,
+    antiwind,
+    level,
+    busy,
+    connected,
+    connect,
+    setAmbientMode,
+    setAntiwindLevel,
+    setStrength,
+    refresh,
+    run,
+  } = headphones;
+  const [tab, setTab] = React.useState<Tab>("controls");
   const [exporting, setExporting] = React.useState(false);
-  const desktopHandler = React.useRef<(event: DesktopAction) => void>(() => {});
-  desktopHandler.current = (event) => {
-    let action: Promise<void> | undefined;
-    if (event.action === "mode") action = setAmbientMode(event.mode);
-    if (event.action === "profile") {
-      const profile = prefs.profiles.find((p) => p.id === event.id);
-      if (profile) action = headphones.applyProfile(profile);
-    }
-    if (event.action === "suspend") action = headphones.suspend();
-    if (event.action === "resume") headphones.resume();
-    void action?.catch((error: unknown) => headphones.pushLog(String(error)));
-  };
-  React.useEffect(() => window.desktop?.onAction((event) => desktopHandler.current(event)), []);
-  React.useEffect(() => {
-    void window.desktop?.sync({ language, connected, busy: busy || recovering,
-      closeToTray: prefs.closeToTray, mode: deviceState?.anc?.enabled === false ? "off" : deviceState?.mode?.key || null,
-      profiles: prefs.profiles.map(({ id, name }) => ({ id, name })) }).catch((error: unknown) => headphones.pushLog(String(error)));
-  }, [language, connected, busy, recovering, prefs.closeToTray, deviceState, prefs.profiles]);
+  const [exportStatus, setExportStatus] = React.useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
+
+  const colour = resolveColour(deviceState?.model);
+  const equalizer = deviceState?.equalizer ?? null;
+  const battery = deviceState?.battery ?? null;
 
   async function exportDiagnostics() {
-    if (!window.desktop) return;
     setExporting(true);
+    setExportStatus(null);
     try {
-      const result = await window.desktop.exportDiagnostics({ logs: log, state: deviceState, info: headphones.info });
-      if (result.saved) headphones.pushLog(t.exportSaved);
-    } catch (error) { headphones.pushLog(String(error)); }
-    finally { setExporting(false); }
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const saved = await api.exportDiagnostics(`${stamp}-diagnostics.json`);
+      setExportStatus(
+        saved
+          ? { ok: true, text: `${t.exportSaved}: ${saved}` }
+          : null,
+      );
+    } catch (error) {
+      setExportStatus({ ok: false, text: `${t.error}: ${String(error)}` });
+    } finally {
+      setExporting(false);
+    }
   }
 
+  const busyOrOffline = !connected || busy;
+  const statusLabel = connected
+    ? t.connected
+    : status === "connecting"
+      ? t.connecting
+      : status === "error"
+        ? `${t.error}: ${statusText}`
+        : t.disconnected;
+
+  const tabLabel: Record<Tab, string> = {
+    controls: t.controls,
+    equalizer: t.equalizer,
+    behavior: t.behavior,
+    devices: t.devices,
+    settings: t.settingsTab,
+    diagnostics: t.diagnostics,
+  };
+
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-md flex-col gap-5 overflow-x-hidden bg-background px-4 py-5">
-      {/* Hero */}
-      <div className="relative flex flex-col items-center gap-1 rounded-2xl border border-white/10 bg-gradient-to-b from-card to-card/40 p-4">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-32 rounded-t-2xl bg-primary/15 blur-3xl" />
-        <Select
-          value={language}
-          options={[
-            { value: "en", label: t.english },
-            { value: "ru", label: t.russian },
-          ]}
-          onChange={(value) => setLanguage(value as Language)}
-          aria-label={t.language}
-          title={t.language}
-          className="absolute right-3 top-3 z-10 h-8 w-[104px] px-2 text-xs"
-        />
-        <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-secondary/60">
-          <img
-            src={headphonesImage}
-            alt="MOMENTUM 4"
-            className="h-20 w-20 object-contain"
-          />
-        </div>
-        <h1 className="relative mt-2 text-lg font-bold">MOMENTUM 4</h1>
-        <p className="relative text-[11px] text-muted-foreground">
-          {t.battery}: {headphones.info?.battery?.length ? headphones.info.battery.map((level) => `${level}%`).join(" / ") : t.unknown}
-          {" · "}{t.firmware}: {headphones.info?.firmware || t.unknown}
-        </p>
-        <p className="relative flex max-w-full items-center gap-1 text-xs text-muted-foreground">
-          {connected ? (
-            <>
-              <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-              {recovering ? t.reconnecting : t.connected}
-            </>
-          ) : (
-            <>
-              <WifiOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 break-words">{status === "connecting"
-                ? t.connecting
-                : status === "error"
-                  ? `${t.error}: ${statusText}`
-                  : t.disconnected}</span>
-            </>
-          )}
-        </p>
-      </div>
-
-      <nav role="tablist" aria-label="MOMENTUM 4" className="grid grid-cols-3 border-b border-white/10">
-        {(["controls", "settings", "diagnostics"] as const).map((view) => (
-          <button key={view} role="tab" aria-selected={tab === view} aria-controls={`panel-${view}`} id={`tab-${view}`}
-            tabIndex={tab === view ? 0 : -1}
-            onKeyDown={(event) => {
-              const views = ["controls", "settings", "diagnostics"] as const;
-              const index = views.indexOf(view);
-              const next = event.key === "ArrowRight" ? views[(index + 1) % 3] : event.key === "ArrowLeft" ? views[(index + 2) % 3] : event.key === "Home" ? views[0] : event.key === "End" ? views[2] : null;
-              if (next) { event.preventDefault(); setTab(next); document.getElementById(`tab-${next}`)?.focus(); }
-            }}
-            className={cn("min-h-10 px-1 text-xs font-medium", tab === view ? "border-b-2 border-primary text-foreground" : "text-muted-foreground")}
-            onClick={() => setTab(view)}>{t[view]}</button>
-        ))}
-      </nav>
-      <div id="panel-controls" role="tabpanel" aria-labelledby="tab-controls" hidden={tab !== "controls"}>
-      <div className="flex flex-col gap-5">
-      {/* Ambient Sound Control */}
-      <Section title={t.ambient}>
-        <div className="flex items-start justify-around">
-          <RoundButton
-            icon={<AudioWaveform className="h-6 w-6" />}
-            label={t.adaptive}
-            active={mode === "adaptive"}
-            disabled={!connected || busy || recovering}
-            onClick={() => setAmbientMode("adaptive")}
-          />
-          <RoundButton
-            icon={<Volume2 className="h-6 w-6" />}
-            label={t.custom}
-            active={mode === "custom"}
-            disabled={!connected || busy || recovering}
-            onClick={() => setAmbientMode("custom")}
-          />
-          <RoundButton
-            icon={<VolumeX className="h-6 w-6" />}
-            label={t.off}
-            active={mode === "off"}
-            disabled={!connected || busy || recovering}
-            onClick={() => setAmbientMode("off")}
-          />
-        </div>
-      </Section>
-
-      {/* Custom controls */}
-      <Section title={t.custom}>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <h3 className="text-xs font-medium text-muted-foreground">{t.antiWind}</h3>
-            <div className="grid grid-cols-3 gap-2">
-              {ANTIWIND_LEVELS.map((l) => (
+    <TooltipProvider delayDuration={250}>
+      <div className="app-shell mx-auto flex w-full max-w-md flex-col px-4 pb-4 pt-4">
+        <header className="flex items-start justify-between gap-3">
+          <div className="min-w-0 animate-fade-up">
+            <p className="label-caps">Momentum 4</p>
+            <p className="mt-0.5 text-lg font-semibold tracking-tight">Control</p>
+          </div>
+          <div className="flex items-center gap-1.5 animate-fade-up [animation-delay:60ms]">
+            <Select value={language} onValueChange={(value) => setLanguage(value as Language)}>
+              <SelectTrigger
+                aria-label={t.language}
+                className="h-8 w-[104px] rounded-lg border-border/70 bg-background/50 text-xs"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="en">{t.english}</SelectItem>
+                <SelectItem value="ru">{t.russian}</SelectItem>
+              </SelectContent>
+            </Select>
+            <Tooltip>
+              <TooltipTrigger asChild>
                 <Button
-                  key={l.value}
-                  variant={antiwind === l.value ? "default" : "secondary"}
-                  aria-pressed={antiwind === l.value}
-                  // Anti-Wind applies in every mode (Adaptive included) — only
-                  // the transparency slider is Custom-specific.
-                  disabled={!connected || busy || recovering}
-                  onClick={() => setAntiwindLevel(l.value)}
-                  className={cn(
-                    "rounded-full",
-                    antiwind === l.value
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-secondary text-muted-foreground"
-                  )}
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8 border-border/70 bg-background/50"
+                  aria-label={t.refresh}
+                  onClick={() => void refresh()}
+                  disabled={busy}
                 >
-                  {l.value === "0" ? <Wind className="h-4 w-4" /> : <Zap className="h-4 w-4" />}
-                  {t[l.key]}
+                  <RefreshCw className={cn("h-3.5 w-3.5", busy && "animate-spin")} />
                 </Button>
-              ))}
+              </TooltipTrigger>
+              <TooltipContent>{t.refresh}</TooltipContent>
+            </Tooltip>
+          </div>
+        </header>
+
+        {/* Hero */}
+        <Card className="mt-3 animate-fade-up overflow-hidden [animation-delay:90ms]">
+          <div className="pointer-events-none absolute inset-0 surface-grid opacity-60" />
+          <div className="pointer-events-none absolute inset-x-0 -top-20 h-52 hero-vignette" />
+          <CardContent className="relative flex flex-col items-center gap-2 px-4 pb-3 pt-4">
+            <div className="relative flex h-24 w-40 items-center justify-center">
+              <div className="absolute bottom-0 h-5 w-28 rounded-[100%] bg-black/70 blur-lg" />
+              <img
+                src={headphoneArt(colour)}
+                alt={deviceState?.product_name ?? "MOMENTUM 4"}
+                className="relative h-24 w-40 object-contain drop-shadow-[0_16px_28px_rgba(0,0,0,0.5)] transition-transform duration-500 ease-out hover:scale-[1.03]"
+              />
             </div>
-          </div>
 
-          <div className="flex flex-col gap-1 border-t border-white/10 pt-4">
-            <div className="flex justify-between text-xs font-medium">
-              {/* Each track half covers its full 0-100% range: left of the
-                  zero point is ANC, right is transparency. */}
-              <span className={transparency < 50 ? "text-primary" : "text-muted-foreground"}>ANC {Math.max(0, (50 - transparency) * 2)}%</span>
-              <span className={transparency > 50 ? "text-primary" : "text-muted-foreground"}>{Math.max(0, (transparency - 50) * 2)}% {t.transparency}</span>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <h1 className="text-lg font-semibold tracking-tight">
+                {deviceState?.product_name ?? "MOMENTUM 4"}
+              </h1>
+              <Badge variant="outline">{colourLabel(colour)}</Badge>
             </div>
-            <Slider
-              aria-label={t.ancSlider}
-              value={transparency}
-              min={0}
-              max={100}
-              step={5}
-              zeroPoint={50}
-              disabled={customControlsDisabled}
-              onChange={setTransparency}
-              onCommit={commitTransparencyLevel}
-              onInteractionChange={onInteractionChange}
-            />
-          </div>
-        </div>
-      </Section>
 
-      <Section title={t.profiles}>
-        <Profiles profiles={prefs.profiles} setProfiles={prefs.setProfiles} state={deviceState}
-          disabled={!connected || busy || recovering} apply={headphones.applyProfile} t={t} />
-      </Section>
-      </div>
-      </div>
-
-      <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden={tab !== "settings"}>
-        <Section title={t.settings}>
-          <div className="flex flex-col gap-5">
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-sm">{t.closeToTray}</span>
-              <Toggle aria-label={t.closeToTray} checked={prefs.closeToTray} onChange={prefs.setCloseToTray} />
+            <div className="flex items-center gap-2 text-xs">
+              <StatusDot status={status} />
+              <span
+                className={cn(
+                  "max-w-[230px] truncate",
+                  connected ? "text-foreground" : "text-muted-foreground",
+                )}
+              >
+                {statusLabel}
+              </span>
+              {busy ? <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" /> : null}
+              {status !== "connected" && status !== "connecting" ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="ml-1 h-6 px-2 text-[10px]"
+                  onClick={() => void connect()}
+                >
+                  {t.reconnect}
+                </Button>
+              ) : null}
             </div>
-            <p className="text-xs text-muted-foreground">{t.autoConnectHint}</p>
-          </div>
-        </Section>
-      </div>
 
-      <div id="panel-diagnostics" role="tabpanel" aria-labelledby="tab-diagnostics" hidden={tab !== "diagnostics"}>
-        <Section title={t.log}>
-          <Button variant="outline" className="mb-3 w-full" disabled={exporting || !window.desktop} onClick={exportDiagnostics}>
-            <Download className="h-4 w-4" />{t.exportLog}
-          </Button>
-          <div className="h-64 overflow-y-auto rounded-lg bg-black/40 p-2 font-mono text-[11px] leading-relaxed text-muted-foreground break-words">
-            {log.length === 0 ? <span>{t.empty}</span> : log.map((line, index) => <div key={index}>{line}</div>)}
-          </div>
-        </Section>
-      </div>
+            <div className="mt-1 grid w-full grid-cols-3 gap-2 rounded-xl border border-border/60 bg-background/40 px-3 py-2">
+              <Meta label={t.battery} value={battery != null ? `${battery}%` : t.unknown} />
+              <Meta label={t.firmware} value={deviceState?.firmware ?? t.unknown} />
+              <Meta label={t.codec} value={deviceState?.codec ?? t.unknown} />
+            </div>
+          </CardContent>
+        </Card>
 
-      {!bridgeReady && (
-        <p className="text-center text-xs text-red-400">
-          {t.bridgeUnavailable}
-        </p>
-      )}
-    </div>
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setTab(value as Tab)}
+          className="flex min-h-0 flex-1 flex-col gap-3 pt-3"
+        >
+          <TabsList className="grid w-full animate-fade-up grid-cols-3 gap-1 [animation-delay:140ms]">
+            {TABS.map((view) => {
+              const Icon = TAB_ICONS[view];
+              return (
+                <TabsTrigger key={view} value={view} className="h-auto flex-col gap-1 py-1.5">
+                  <Icon className="h-4 w-4" />
+                  <span className="text-[9.5px] leading-none">{tabLabel[view]}</span>
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+
+          <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+            {/* Controls */}
+            <TabsContent value="controls" className="flex flex-col gap-3">
+              <Card className="animate-fade-up [animation-delay:40ms]">
+                <CardHeader>
+                  <CardTitle>{t.ambient}</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3">
+                  <ToggleGroup
+                    type="single"
+                    value={mode ?? ""}
+                    onValueChange={(value) =>
+                      value && setAmbientMode(value as "adaptive" | "custom" | "off")
+                    }
+                    disabled={busyOrOffline}
+                    className="grid grid-cols-3 gap-1 rounded-xl border border-border/60 bg-muted/30 p-1"
+                  >
+                    <ToggleGroupItem value="adaptive" className="flex-col gap-1.5 py-2">
+                      <AudioWaveform className="h-4 w-4" />
+                      {t.adaptive}
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="custom" className="flex-col gap-1.5 py-2">
+                      <VolumeX className="h-4 w-4" />
+                      {t.custom}
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="off" className="flex-col gap-1.5 py-2">
+                      <VolumeX className="h-4 w-4" />
+                      {t.off}
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+
+                  <NoiseBalance
+                    level={level}
+                    disabled={busyOrOffline}
+                    ancLabel={t.ancLabel}
+                    transparencyLabel={t.transparencyLabel}
+                    onCommit={(value) => void run(`${value}`, () => api.setStrength(100 - value))}
+                  />
+                </CardContent>
+              </Card>
+
+              <Card className="animate-fade-up [animation-delay:90ms]">
+                <CardHeader>
+                  <CardTitle>{t.antiWind}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ToggleGroup
+                    type="single"
+                    value={antiwind ?? ""}
+                    onValueChange={(value) => value && setAntiwindLevel(value as "0" | "1" | "2")}
+                    disabled={busyOrOffline}
+                    className="grid grid-cols-3 gap-1 rounded-xl border border-border/60 bg-muted/30 p-1"
+                  >
+                    <ToggleGroupItem value="0">
+                      <Wind className="h-4 w-4" />
+                      {t.off}
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="1">
+                      <Zap className="h-4 w-4" />
+                      {t.max}
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="2">
+                      <Zap className="h-4 w-4" />
+                      {t.auto}
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* Equalizer */}
+            <TabsContent value="equalizer">
+              <Card className="animate-fade-up">
+                <CardHeader>
+                  <CardTitle>{t.equalizer}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {equalizer ? (
+                    <div className="flex flex-col gap-4">
+                      <Equalizer
+                        eq={equalizer}
+                        disabled={busyOrOffline}
+                        t={t}
+                        onChangeBand={(band, gain) =>
+                          void run(`eq ${band.index}`, () => api.setEqBand(band.index, gain))
+                        }
+                        onSoundMode={(value) =>
+                          void run(value, () =>
+                            api.setSoundMode(value as "equalizer" | "podcast" | "neutral"),
+                          )
+                        }
+                        onBassBoost={(on) => void run(`${on}`, () => api.setBassBoost(on))}
+                        onApplyPreset={(name) =>
+                          void run(`preset ${name}`, () => api.applyPreset(name))
+                        }
+                      />
+                      <Separator />
+                      <SoundCheck t={t} />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">{t.empty}</p>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* Behavior */}
+            <TabsContent value="behavior">
+              <Card className="animate-fade-up">
+                <CardHeader>
+                  <CardTitle>{t.behavior}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {deviceState?.behavior ? (
+                    <Behavior
+                      behavior={deviceState.behavior}
+                      prompts={deviceState.prompt_mode}
+                      autoPowerOff={deviceState.auto_power_off}
+                      autoPause={deviceState.auto_pause}
+                      disabled={busyOrOffline}
+                      t={t}
+                      onChanged={() => void refresh()}
+                    />
+                  ) : (
+                    <p className="text-xs text-muted-foreground">{t.empty}</p>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* Devices */}
+            <TabsContent value="devices">
+              <Card className="animate-fade-up">
+                <CardHeader>
+                  <CardTitle>{t.deviceList}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Devices
+                    peers={deviceState?.peers ?? []}
+                    disabled={busyOrOffline}
+                    t={t}
+                    onChanged={() => void refresh()}
+                  />
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* Settings */}
+            <TabsContent value="settings">
+              <Card className="animate-fade-up">
+                <CardHeader>
+                  <CardTitle>{t.settings}</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-4">
+                  <div className="flex items-center justify-between gap-4 rounded-xl border border-border/60 bg-background/40 px-3 py-3">
+                    <Label htmlFor="close-to-tray" className="font-normal">
+                      {t.closeToTray}
+                    </Label>
+                    <Switch
+                      id="close-to-tray"
+                      checked={prefs.closeToTray}
+                      onCheckedChange={prefs.setCloseToTray}
+                    />
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {t.autoConnectHint}
+                  </p>
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* Diagnostics */}
+            <TabsContent value="diagnostics">
+              <Card className="animate-fade-up">
+                <CardHeader>
+                  <CardTitle>{t.log}</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3">
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    disabled={exporting}
+                    onClick={exportDiagnostics}
+                  >
+                    {exporting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Download className="h-4 w-4" />
+                    )}
+                    {t.exportLog}
+                  </Button>
+                  {exportStatus ? (
+                    <p
+                      className={cn(
+                        "break-all text-[10px] leading-relaxed",
+                        exportStatus.ok ? "text-muted-foreground" : "text-destructive",
+                      )}
+                    >
+                      {exportStatus.text}
+                    </p>
+                  ) : null}
+                  <div className="h-56 overflow-y-auto rounded-xl border border-border/60 bg-black/50 p-3 font-mono text-[11px] leading-relaxed text-muted-foreground">
+                    {headphones.log.length === 0 ? (
+                      <span>{t.empty}</span>
+                    ) : (
+                      headphones.log.map((line, index) => (
+                        <div key={index} className="flex gap-2">
+                          <span className="select-none tabular text-muted-foreground/40">
+                            {String(index + 1).padStart(3, "0")}
+                          </span>
+                          <span className="min-w-0 break-words">{line}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+          </div>
+        </Tabs>
+
+        {!headphones.bridgeReady ? (
+          <p className="text-center text-xs text-destructive">{t.bridgeUnavailable}</p>
+        ) : null}
+      </div>
+    </TooltipProvider>
   );
 }

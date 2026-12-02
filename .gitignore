@@ -1,20 +1,26 @@
-__pycache__/
-*.pyc
-.DS_Store
-.venv/
-venv/
+# Rust
+/target/
+**/*.rs.bk
 
-# Чужие файлы (распакованный APK Sennheiser) — не публикуем
+# Node / Vite
+node_modules/
+ui/dist/
+ui/build/
+ui/release/
+
+# Tauri
+ui/src-tauri/gen/
+
+# Local data
+*.log
+.DS_Store
+STATUS.local.md
+screenshot*.png
+shot*.png
+.commandcode/
+
+# Reference material (analysed official app assets) — never published
 app/
-apk/
-so/
-app.7z
 build.gradle
 settings.gradle
 *.gradle
-
-# Electron UI
-build/
-ui/node_modules/
-ui/dist/
-ui/release/

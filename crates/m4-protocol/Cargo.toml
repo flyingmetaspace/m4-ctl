@@ -1,0 +1,13 @@
+[package]
+name = "m4-protocol"
+description = "Pure GAIA v3 framing, command catalog and payload codecs for the Sennheiser MOMENTUM 4"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

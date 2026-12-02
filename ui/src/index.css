@@ -3,22 +3,50 @@
 
 @layer base {
   :root {
-    --background: 240 10% 4%;
+    /* Strict black & white theme: hue is 0 everywhere. */
+    color-scheme: dark;
+    --background: 0 0% 3.5%;
     --foreground: 0 0% 98%;
-    --card: 240 6% 9%;
+    --card: 0 0% 5.5%;
     --card-foreground: 0 0% 98%;
-    --primary: 258 90% 68%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 240 4% 15%;
-    --secondary-foreground: 0 0% 90%;
-    --muted: 240 4% 14%;
-    --muted-foreground: 240 3% 54%;
-    --accent: 240 4% 15%;
+    --popover: 0 0% 7%;
+    --popover-foreground: 0 0% 98%;
+    --primary: 0 0% 98%;
+    --primary-foreground: 0 0% 6%;
+    --secondary: 0 0% 12%;
+    --secondary-foreground: 0 0% 92%;
+    --muted: 0 0% 11%;
+    --muted-foreground: 0 0% 60%;
+    --accent: 0 0% 15%;
     --accent-foreground: 0 0% 98%;
-    --border: 0 0% 100% / 8%;
-    --input: 240 4% 16%;
-    --ring: 258 90% 68%;
-    --radius: 1rem;
+    --destructive: 0 0% 74%;
+    --destructive-foreground: 0 0% 6%;
+    --border: 0 0% 16%;
+    --input: 0 0% 18%;
+    --ring: 0 0% 55%;
+    --radius: 0.85rem;
+  }
+
+  .dark {
+    --background: 0 0% 3.5%;
+    --foreground: 0 0% 98%;
+    --card: 0 0% 5.5%;
+    --card-foreground: 0 0% 98%;
+    --popover: 0 0% 7%;
+    --popover-foreground: 0 0% 98%;
+    --primary: 0 0% 98%;
+    --primary-foreground: 0 0% 6%;
+    --secondary: 0 0% 12%;
+    --secondary-foreground: 0 0% 92%;
+    --muted: 0 0% 11%;
+    --muted-foreground: 0 0% 60%;
+    --accent: 0 0% 15%;
+    --accent-foreground: 0 0% 98%;
+    --destructive: 0 0% 74%;
+    --destructive-foreground: 0 0% 6%;
+    --border: 0 0% 16%;
+    --input: 0 0% 18%;
+    --ring: 0 0% 55%;
   }
 }
 
@@ -26,26 +54,106 @@
   * {
     @apply border-border;
   }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    background-color: hsl(var(--background));
+  }
   body {
     @apply bg-background text-foreground antialiased;
     font-family:
+      "Inter",
       -apple-system,
       BlinkMacSystemFont,
       "SF Pro Text",
       "Segoe UI",
       Roboto,
       sans-serif;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    background-image: radial-gradient(
+      120% 80% at 50% -12%,
+      hsl(0 0% 100% / 0.055),
+      transparent 62%
+    );
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+  }
+  ::selection {
+    background: hsl(var(--foreground));
+    color: hsl(var(--background));
   }
 }
 
-/* ÑÐºÑ€Ð¾Ð»Ð»Ð±Ð°Ñ€ Ð¿Ð¾Ð´ Ñ‚Ñ‘Ð¼Ð½ÑƒÑŽ Ñ‚ÐµÐ¼Ñƒ */
+@layer utilities {
+  /* Fine one-pixel grid used behind the product art. */
+  .surface-grid {
+    background-image:
+      linear-gradient(to right, hsl(0 0% 100% / 0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(0 0% 100% / 0.035) 1px, transparent 1px);
+    background-size: 22px 22px;
+    mask-image: radial-gradient(70% 70% at 50% 40%, black, transparent 78%);
+  }
+
+  .hero-vignette {
+    background: radial-gradient(
+      55% 62% at 50% 44%,
+      hsl(0 0% 100% / 0.09),
+      transparent 72%
+    );
+  }
+
+  .label-caps {
+    @apply text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  /* Anchored pane that fills the window without a page-level scrollbar. */
+  .app-shell {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: hsl(var(--border));
   border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

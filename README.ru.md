@@ -1,135 +1,204 @@
 # Momentum 4 Control
 
-Неофициальное приложение для управления Sennheiser Momentum 4 по Classic
-Bluetooth SPP (RFCOMM) и протоколу GAIA3.
+[English version](README.md)
 
-Поддерживаются Windows и macOS.
+Неофициальное приложение для управления **Sennheiser MOMENTUM 4** по Classic
+Bluetooth SPP (RFCOMM) и протоколу GAIA3. Нативное ядро на **Rust**, интерфейс на
+**Tauri**, одна кодовая база для **Windows, macOS и Linux**.
+
+Без облака, аккаунта и телеметрии. Приложение общается с наушниками напрямую.
+
+## Скачать — v1.0.0
+
+Файлы лежат на [странице релизов](https://github.com/flyingmetaspace/m4-ctl/releases/latest).
+
+| Платформа | Файлы |
+| --- | --- |
+| Windows 10/11 x64 | `MOMENTUM-4-Control-1.0.0-windows-x64-setup.exe` (установщик), `…-m4ctl.exe` |
+| macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.0.0-macos-arm64.dmg` |
+| macOS 12+ Intel | `MOMENTUM-4-Control-1.0.0-macos-x64.dmg` |
+| Linux x64 | `MOMENTUM-4-Control-1.0.0-linux-x64.tar.gz` (портативный), `.deb` |
+| Linux arm64 | `MOMENTUM-4-Control-1.0.0-linux-arm64.tar.gz` (портативный), `.deb` |
+
+Сборки не подписаны. Windows SmartScreen предупредит при первом запуске; на macOS
+откройте через правую кнопку → **Открыть** (или
+`xattr -dr com.apple.quarantine "/Applications/MOMENTUM 4 Control.app"`).
+При первом запуске macOS спросит доступ к Bluetooth — разрешите.
 
 ## Возможности
 
-- Поиск сопряжённых Bluetooth-устройств и подключение к Momentum 4.
-- ANC: Adaptive, Custom, Comfort и Off.
-- Anti-Wind: Off, Max и Auto.
-- Настройка прозрачности в Custom.
-- Desktop-приложение Electron с Python-мостом Bluetooth.
-- Трей с переключением режимов и применением профилей.
-- Сохранение, переименование и удаление профилей настроек.
-- Автоподключение и восстановление после сна (включаются в настройках).
-- Заряд батареи и версия прошивки, если наушники возвращают эти данные.
-- Экспорт диагностического журнала с версией приложения и скрытыми Bluetooth-адресами.
+- Автоподключение к сопряжённым наушникам Sennheiser.
+- Шумоподавление: Adaptive, Custom и Off, сила ANC, защита от ветра (выкл.,
+  макс., авто), прозрачность и пауза при прозрачности.
+- Эквалайзер: 5 полос на «своих» частотах наушников, усиление баса, режим звука
+  и пресеты (встроенные и свои).
+- Проверка звука: сравнение ±2 дБ по диапазонам на своей музыке.
+- Поведение: определение на голове, умная пауза, сенсорное управление,
+  автоответ, Comfort Call, тоны/голос, автовыключение.
+- Список мультипоинт-устройств и подключение сопряжённого устройства.
+- Переименование наушников.
+- Sound zones: применяют EQ-пресет при входе в сохранённое место (только локально).
+- Управление из трея, закрытие в трей, единственный экземпляр, восстановление
+  после сна.
+- Экспорт диагностики с замаскированными Bluetooth-адресами.
+- Командная строка `m4ctl` для скриптов и горячих клавиш.
 
-## Требования для разработки
+Изменения сохраняются в наушниках и в основном переживают выключение.
 
-- Python 3.10+ и [uv](https://docs.astral.sh/uv/).
-- Node.js 18+ и npm для Electron UI.
-- Сопряжённые с компьютером Momentum 4.
+## Поддержка платформ
 
-Готовые standalone-релизы уже содержат Python-мост. Пользователям Windows и
-macOS не нужны Python и `uv`.
+| Платформа | Поиск устройств | Транспорт |
+| --- | --- | --- |
+| Windows | перечисление WinRT Bluetooth | WinRT RFCOMM (`Devices.Bluetooth.Rfcomm`) |
+| macOS | `IOBluetoothDevice.pairedDevices` (с запасным списком недавних) | RFCOMM через `IOBluetooth` на отдельном потоке с `CFRunLoop` |
+| Linux | BlueZ D-Bus `org.bluez.Device1` | клиентский профиль `org.bluez.Profile1` для GAIA UUID |
 
-## Быстрый старт
+UUID сервиса GAIA (`a2129ff3-081b-4c45-8afe-469d9c4842ec`) резолвит сама
+платформа, жёстко заданного RFCOMM-канала нет.
 
-Установите зависимости Python-моста и запустите desktop-приложение:
+## Требования
 
-```bash
-uv sync
-cd ui
-npm ci
-npm run dev
-```
+- Наушники сопряжены в системных настройках Bluetooth.
+- Windows 10/11, macOS 12+ или Linux с BlueZ 5 и запущенным `bluetoothd`.
+- На Linux нужен WebKitGTK 4.1 (ставится с `.deb`; для портативного архива
+  установите пакет дистрибутива).
+- Для сборки: Rust 1.89+, Node.js 20+ и платформенный webview.
 
-## Desktop UI
+## Установка
 
-```bash
-cd ui
-npm ci
-npm run dev
-```
+**Windows.** Запустите установщик. Он ставится в профиль пользователя без прав
+администратора, создаёт ярлык в меню «Пуск» и деинсталлятор.
 
-Electron запускает `bridge.py` автоматически. В окне приложения выберите
-наушники, подключитесь и настройте режимы.
+**macOS.** Откройте `.dmg`, перетащите **MOMENTUM 4 Control** в «Программы» и
+запустите. Разрешите доступ к Bluetooth.
 
-Ползунок прозрачности поддерживает стрелки, Home и End. Удержание клавиши меняет
-предварительное значение; отпускание клавиши или уход с ползунка применяет его.
-
-На вкладке «Приложение» можно включить автоподключение к последним успешно
-подключённым наушникам и закрытие окна в трей. Обе настройки по умолчанию
-выключены. Ручное отключение или отмена останавливают автоматические попытки
-до следующего подключения, повторного включения настройки или перезапуска
-приложения. Полный выход доступен через меню трея.
-
-Профили «Работа», «Улица» и «Транспорт» можно дополнить собственными.
-Для сохранения профиля задайте название при подключённых наушниках;
-сохраняются подтверждённые устройством настройки. Изменение профиля не
-применяется автоматически к наушникам. Диагностика экспортируется через
-диалог сохранения на отдельной вкладке.
-
-Одновременно работает один экземпляр приложения. Повторный запуск открывает
-существующее окно. После сбоя интерфейс перезагружается с сохранением ручного
-отключения в текущем сеансе; повторные сбои закрывают приложение с сообщением.
-
-Проверки: `python -m unittest discover -s tests -v` из корня, а из `ui`:
-`npm run typecheck`, `npm run test:desktop`, `npm run test:ui`.
-`npm run test:smoke` проверяет настоящий запуск Electron/Python, повторный запуск,
-восстановление после сбоя интерфейса и закрытие в трей с отдельными настройками.
-
-## Standalone-сборки
-
-Сборка должна выполняться на целевой ОС: PyInstaller не собирает macOS-бинарник
-на Windows и наоборот.
-
-### Windows
-
-```powershell
-cd ui
-npm ci
-npm run dist:win
-```
-
-Артефакты: `ui/release/*.exe`.
-
-GitHub Actions запускает тесты моста и проверки UI для каждого push и pull
-request. При отправке тега вида `v*` дополнительно собираются native-артефакты
-для Windows и macOS (`arm64` и `x64`) и публикуются в GitHub Release.
-
-### macOS
-
-На Mac установите `uv` и Node.js, затем:
+**Linux (портативный архив).**
 
 ```bash
-uv sync
-cd ui
-npm ci
-npm run dist:mac
+tar -xzf MOMENTUM-4-Control-1.0.0-linux-x64.tar.gz
+cd momentum-4-control-1.0.0-linux-x64
+./momentum-control
 ```
 
-Артефакты: `ui/release/*.dmg` и `ui/release/*.zip`.
+Положите `momentum-control` и `m4ctl` в `PATH`, при желании установите
+`momentum-control.desktop` и `momentum-control.png` для пункта меню. Или
+установите `.deb`:
 
-Для Apple Silicon собирайте на Apple Silicon Mac, для Intel - на Intel Mac.
-macOS может показать предупреждение при запуске, пока приложение не подписано и
-не notarized Apple.
+```bash
+sudo apt install ./MOMENTUM-4-Control-1.0.0-linux-x64.deb
+```
 
-macOS может показать предупреждение при запуске, пока приложение не подписано и
-не notarized Apple.
+Пакеты для запуска в Debian/Ubuntu: `libwebkit2gtk-4.1-0`, `libgtk-3-0t64`,
+`libsoup-3.0-0`, `libayatana-appindicator3-1`. Для сборки добавьте:
+`libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev
+libayatana-appindicator3-dev pkg-config build-essential`.
 
-CI-сборка macOS содержит отдельные Python-мосты для arm64 и x64 и выбирает
-нужный при запуске. Исполняемые файлы PyInstaller остаются раздельными, чтобы
-сохранить встроенные архивы. При сборке релиза проверяются запуск моста и команды
-JSONL без подключённых наушников.
+Сначала сопрягите наушники (настройки Bluetooth или `bluetoothctl`): приложение
+не переводит наушники в режим сопряжения.
 
-## Технически
+## Командная строка
 
-Momentum 4 использует GAIA3 с vendor `0x0495` и RFCOMM-сервисом
-`a2129ff3-081b-4c45-8afe-469d9c4842ec`.
+`m4ctl` идёт вместе с приложением (на Windows — рядом с результатом сборки).
 
-- `bridge.py` - JSON Lines-мост для Electron.
-- `gaia_transport.py` - SPP-транспорт: WinRT на Windows и IOBluetooth на macOS.
+```bash
+m4ctl status
+m4ctl status --json
+m4ctl battery
+m4ctl mode toggle          # Прозрачность <-> ANC, удобно для горячей клавиши
+m4ctl strength 80          # сила ANC, 100 = максимум
+m4ctl antiwind auto
+m4ctl preset Music
+m4ctl eq 3.5,1,0,2,1.5
+m4ctl bass on
+m4ctl onhead on
+m4ctl autooff 30
+m4ctl rename "Мои наушники"
+m4ctl peers --json
+```
 
-## Предупреждение
+Все команды перечисляет `m4ctl help`.
 
-Проект не связан с Sennheiser. Протокол восстановлен эмпирически и может
-отличаться между версиями прошивки. Используйте на свой страх и риск.
+## Разработка
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+
+cd ui
+npm install
+npm run tauri:dev
+```
+
+`npm run tauri:dev` собирает Rust-хост, запускает Vite и открывает окно.
+
+### Зависимости сборки для Linux
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+  librsvg2-dev libayatana-appindicator3-dev pkg-config build-essential
+cargo build -p m4-cli          # только CLI, без GUI-зависимостей
+cd ui && npm install && npm run tauri:build
+```
+
+## Релизы
+
+Пуш тега вида `v1.0.0` запускает `.github/workflows/build.yml` на раннерах
+Blacksmith и публикует GitHub-релиз с:
+
+- установщиком Windows (NSIS) и `m4ctl.exe`;
+- macOS `.dmg`, собранным нативно на Apple Silicon и на Intel;
+- портативным `tar.gz` и `.deb` для Linux x64 и arm64.
+
+Тот же workflow прогоняет тесты Rust и UI на каждый пуш и pull request.
+
+## Структура проекта
+
+```
+crates/
+  m4-protocol/   кадры GAIA, каталог команд, кодеки payload (без I/O)
+  m4-transport/  SPP-транспорты (WinRT, IOBluetooth, BlueZ) + поиск + mock
+  m4-core/       очередь, состояние, сервис транзакций, пресеты, зоны
+  m4-cli/        m4ctl
+ui/              React-фронтенд + хост src-tauri (Tauri v2)
+docs/            заметки по протоколу
+```
+
+Модель устройства из официального приложения (`app/src/main/assets/app/m4.json`)
+использована как справочник по протоколу; см. [`docs/protocol.md`](docs/protocol.md).
+
+## Тесты
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cd ui; npm run typecheck; npm run build
+```
+
+Тесты ядра работают на скриптованном mock-транспорте: детерминированно и без
+наушников.
+
+## Ограничения
+
+- Проверено на прошивках 3.37.3/3.38.3; другие версии доступны только для чтения,
+  пока их возможности не проверены.
+- Опасные команды (обновление прошивки, сброс, удаление сопряжений) заблокированы.
+- Одни наушники за раз. Приложение Smart Control на телефоне использует тот же
+  канал.
+- Sound zones требуют провайдера геолокации; он есть только в Windows.
+- Сборки macOS и Linux в этом релизе не подписаны.
+
+## Приватность
+
+Приложение общается с наушниками по Bluetooth и пишет настройки, пресеты и логи в
+каталог данных платформы. В экспорте диагностики Bluetooth-адреса и имена
+устройств маскируются. В сеть ничего не отправляется.
+
+## Отказ от ответственности
+
+Проект не связан с Sennheiser и Sonova. Протокол восстановлен эмпирически и может
+отличаться между версиями прошивки. Используйте на свой риск.
 
 ## Лицензия
 
-[Лицензия MIT](LICENSE)
+[MIT License](LICENSE)

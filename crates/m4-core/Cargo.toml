@@ -1,0 +1,16 @@
+[package]
+name = "m4-core"
+description = "Command queue, state and transaction service for the Sennheiser MOMENTUM 4"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+m4-protocol.workspace = true
+m4-transport.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
