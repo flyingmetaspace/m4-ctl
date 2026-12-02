@@ -111,7 +111,7 @@ jobs:
           Copy-Item "target/release/m4ctl.exe" "release/MOMENTUM-4-Control-$env:VERSION-windows-x64-m4ctl.exe"
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-x64
           path: release/*
@@ -156,7 +156,7 @@ jobs:
           cp "$dmg" "release/MOMENTUM-4-Control-${VERSION}-macos-arm64.dmg"
 
       - name: Upload macOS arm64 artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: macos-arm64
           path: release/*
@@ -170,7 +170,7 @@ jobs:
     needs: test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -201,7 +201,7 @@ jobs:
           cp "$dmg" "release/MOMENTUM-4-Control-${VERSION}-macos-x64.dmg"
 
       - name: Upload macOS x64 artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: macos-x64
           path: release/*
@@ -282,7 +282,7 @@ jobs:
           ls -lh release
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: linux-${{ matrix.arch }}
           path: release/*
@@ -302,7 +302,7 @@ jobs:
       contents: write
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v6
         with:
           path: artifacts
           merge-multiple: true
