@@ -76,7 +76,7 @@ UUID сервиса GAIA (`a2129ff3-081b-4c45-8afe-469d9c4842ec`) резолви
 
 ```bash
 tar -xzf MOMENTUM-4-Control-1.0.0-linux-x64.tar.gz
-cd momentum-4-control-1.0.0-linux-x64
+cd MOMENTUM-4-Control-1.0.0-linux-x64
 ./momentum-control
 ```
 

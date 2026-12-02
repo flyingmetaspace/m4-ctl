@@ -75,7 +75,7 @@ it. Allow Bluetooth access when asked.
 
 ```bash
 tar -xzf MOMENTUM-4-Control-1.0.0-linux-x64.tar.gz
-cd momentum-4-control-1.0.0-linux-x64
+cd MOMENTUM-4-Control-1.0.0-linux-x64
 ./momentum-control
 ```
 
