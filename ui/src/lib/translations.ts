@@ -34,6 +34,13 @@ export const translations = {
     unknown: "Unknown",
     reconnecting: "Reconnecting...",
     unreachable: "Connection lost",
+    cantReach: "Can't reach headphones",
+    cantReachHint:
+      "Check that the headphones are turned on and not connected to another device. The app keeps retrying.",
+    notPaired: "Headphones not paired",
+    notPairedHint: "Pair the headphones with this computer in Bluetooth settings, then reconnect.",
+    connectFailed: "Connection failed",
+    detailsInLog: "Details are on the Diagnostics tab.",
     settings: "Application",
     settingsTab: "Settings",
     refresh: "Refresh",
@@ -124,6 +131,14 @@ export const translations = {
     unknown: "Неизвестно",
     reconnecting: "Восстановление связи...",
     unreachable: "Связь потеряна",
+    cantReach: "Наушники не отвечают",
+    cantReachHint:
+      "Проверьте, что наушники включены и не подключены к другому устройству. Приложение продолжит попытки.",
+    notPaired: "Наушники не сопряжены",
+    notPairedHint:
+      "Сопрягите наушники с этим компьютером в настройках Bluetooth и переподключитесь.",
+    connectFailed: "Не удалось подключиться",
+    detailsInLog: "Подробности — на вкладке «Диагностика».",
     settings: "Приложение",
     settingsTab: "Настройки",
     refresh: "Обновить",

@@ -80,8 +80,17 @@ impl App {
             }
             Err(message) => {
                 *self.status.lock().await = Status::Error;
-                *self.last_error.lock().await = Some(message.clone());
-                self.push_log(format!("connect error: {message}")).await;
+                // The silent retry repeats the same failure every few seconds;
+                // log it once so the diagnostics history stays readable.
+                let repeated = {
+                    let mut last = self.last_error.lock().await;
+                    let repeated = last.as_deref() == Some(message.as_str());
+                    *last = Some(message.clone());
+                    repeated
+                };
+                if !repeated {
+                    self.push_log(format!("connect error: {message}")).await;
+                }
                 Err(message)
             }
         }

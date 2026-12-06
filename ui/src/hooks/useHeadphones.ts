@@ -6,9 +6,14 @@ import type { Translations } from "@/lib/translations";
 export type AmbientMode = "adaptive" | "custom" | "off";
 export type AntiWindValue = "0" | "1" | "2";
 
+/** Pause before the next automatic attempt after a failed one. */
+const RETRY_DELAY_MS = 5_000;
+
 export function useHeadphones(t: Translations) {
   const [status, setStatus] = React.useState<"idle" | "connecting" | "connected" | "error">("idle");
   const [statusText, setStatusText] = React.useState("");
+  // Counts failed automatic attempts so the retry timer is armed again.
+  const [retryTick, setRetryTick] = React.useState(0);
   const [deviceState, setDeviceState] = React.useState<DeviceState | null>(null);
   const [log, setLog] = React.useState<string[]>([]);
   const [working, setWorking] = React.useState(false);
@@ -28,8 +33,14 @@ export function useHeadphones(t: Translations) {
   function apply(reply: { ok: boolean; state?: DeviceState; error?: string }) {
     if (reply.ok && reply.state) {
       setDeviceState(reply.state);
-      setStatus(reply.state.connection === "connected" ? "connected" : "error");
-      setStatusText("");
+      if (reply.state.connection === "connected") {
+        setStatus("connected");
+        setStatusText("");
+      } else {
+        // "Not connected" says nothing about why; keep the last reason so the
+        // headline does not degrade to a generic "connection failed".
+        setStatus("error");
+      }
     } else if (reply.error) {
       setStatus("error");
       setStatusText(reply.error);
@@ -38,6 +49,8 @@ export function useHeadphones(t: Translations) {
   }
 
   async function refresh() {
+    // The first read opens the session, so say so instead of "not connected".
+    setStatus((current) => (current === "idle" ? "connecting" : current));
     const reply = await bridge.request("read state", () => api.snapshot());
     apply(reply);
   }
@@ -48,13 +61,20 @@ export function useHeadphones(t: Translations) {
     apply(reply);
   }
 
-  async function connect() {
-    setStatus("connecting");
-    setStatusText("");
-    pushLog(t.connectingAuto);
-    const reply = await bridge.request("connect", () => api.connect());
+  /**
+   * `quiet` is an automatic retry: the headline stays "can't reach" instead of
+   * flipping to "connecting" every few seconds, and nothing spins or is logged.
+   */
+  async function connect({ quiet = false }: { quiet?: boolean } = {}) {
+    if (!quiet) {
+      setStatus("connecting");
+      setStatusText("");
+      pushLog(t.connectingAuto);
+    }
+    const reply = await bridge.request("connect", () => api.connect(), quiet);
     apply(reply);
     if (reply.ok) pushLog(t.connectedLog);
+    else if (quiet) setRetryTick((tick) => tick + 1);
   }
 
   async function run(label: string, action: () => Promise<{ state: DeviceState; json: string }>) {
@@ -84,10 +104,10 @@ export function useHeadphones(t: Translations) {
 
   React.useEffect(() => {
     if (status !== "error") return;
-    // The headset may be held by another device; retry with a capped delay.
-    const timer = window.setTimeout(() => void connect(), 5_000);
+    // The headset may be off or held by another device; retry with a capped delay.
+    const timer = window.setTimeout(() => void connect({ quiet: true }), RETRY_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [status]);
+  }, [status, retryTick]);
 
   const mode: NoiseMode | null = deviceState?.noise?.mode ?? null;
   const antiwind: AntiWindValue | null =

@@ -8,17 +8,17 @@ Bluetooth SPP (RFCOMM) и протоколу GAIA3. Нативное ядро н
 
 Без облака, аккаунта и телеметрии. Приложение общается с наушниками напрямую.
 
-## Скачать — v1.0.0
+## Скачать — v1.1.0
 
 Файлы лежат на [странице релизов](https://github.com/flyingmetaspace/m4-ctl/releases/latest).
 
 | Платформа | Файлы |
 | --- | --- |
-| Windows 10/11 x64 | `MOMENTUM-4-Control-1.0.0-windows-x64-setup.exe` (установщик), `…-m4ctl.exe` |
-| macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.0.0-macos-arm64.dmg` |
-| macOS 12+ Intel | `MOMENTUM-4-Control-1.0.0-macos-x64.dmg` |
-| Linux x64 | `MOMENTUM-4-Control-1.0.0-linux-x64.tar.gz` (портативный), `.deb` |
-| Linux arm64 | `MOMENTUM-4-Control-1.0.0-linux-arm64.tar.gz` (портативный), `.deb` |
+| Windows 10/11 x64 | `MOMENTUM-4-Control-1.1.0-windows-x64-setup.exe` (установщик), `…-m4ctl.exe` |
+| macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.1.0-macos-arm64.dmg` |
+| macOS 12+ Intel | `MOMENTUM-4-Control-1.1.0-macos-x64.dmg` |
+| Linux x64 | `MOMENTUM-4-Control-1.1.0-linux-x64.AppImage`, `…-linux-x64.tar.gz` (портативный) |
+| Linux arm64 | `MOMENTUM-4-Control-1.1.0-linux-arm64.AppImage`, `…-linux-arm64.tar.gz` (портативный) |
 
 Сборки не подписаны. Windows SmartScreen предупредит при первом запуске; на macOS
 откройте через правую кнопку → **Открыть** (или
@@ -60,8 +60,9 @@ UUID сервиса GAIA (`a2129ff3-081b-4c45-8afe-469d9c4842ec`) резолви
 
 - Наушники сопряжены в системных настройках Bluetooth.
 - Windows 10/11, macOS 12+ или Linux с BlueZ 5 и запущенным `bluetoothd`.
-- На Linux нужен WebKitGTK 4.1 (ставится с `.deb`; для портативного архива
-  установите пакет дистрибутива).
+- На Linux нужны WebKitGTK 4.1 и GTK 3 из дистрибутива: ни AppImage, ни
+  портативный архив их не содержат. Linux-сборки рассчитаны на glibc 2.39
+  (Ubuntu 24.04), поэтому на более старом дистрибутиве нужно собрать из исходников.
 - Для сборки: Rust 1.89+, Node.js 20+ и платформенный webview.
 
 ## Установка
@@ -72,24 +73,30 @@ UUID сервиса GAIA (`a2129ff3-081b-4c45-8afe-469d9c4842ec`) резолви
 **macOS.** Откройте `.dmg`, перетащите **MOMENTUM 4 Control** в «Программы» и
 запустите. Разрешите доступ к Bluetooth.
 
+**Linux (AppImage).**
+
+```bash
+chmod +x MOMENTUM-4-Control-1.1.0-linux-x64.AppImage
+./MOMENTUM-4-Control-1.1.0-linux-x64.AppImage
+```
+
+Для AppImage нужен FUSE 2. Если его нет, поставьте `libfuse2t64` (Ubuntu 24.04)
+или `libfuse2` либо запустите файл с `--appimage-extract-and-run`. Сборка
+сделана на Ubuntu 24.04 и требует glibc 2.39 или новее.
+
 **Linux (портативный архив).**
 
 ```bash
-tar -xzf MOMENTUM-4-Control-1.0.0-linux-x64.tar.gz
-cd MOMENTUM-4-Control-1.0.0-linux-x64
+tar -xzf MOMENTUM-4-Control-1.1.0-linux-x64.tar.gz
+cd MOMENTUM-4-Control-1.1.0-linux-x64
 ./momentum-control
 ```
 
 Положите `momentum-control` и `m4ctl` в `PATH`, при желании установите
-`momentum-control.desktop` и `momentum-control.png` для пункта меню. Или
-установите `.deb`:
+`momentum-control.desktop` и `momentum-control.png` для пункта меню.
 
-```bash
-sudo apt install ./MOMENTUM-4-Control-1.0.0-linux-x64.deb
-```
-
-Пакеты для запуска в Debian/Ubuntu: `libwebkit2gtk-4.1-0`, `libgtk-3-0t64`,
-`libsoup-3.0-0`, `libayatana-appindicator3-1`. Для сборки добавьте:
+Пакеты для запуска: `libwebkit2gtk-4.1-0`, `libgtk-3-0t64`, `libsoup-3.0-0`,
+`libayatana-appindicator3-1`. Для сборки добавьте:
 `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev
 libayatana-appindicator3-dev pkg-config build-essential`.
 
@@ -135,19 +142,19 @@ npm run tauri:dev
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
-  librsvg2-dev libayatana-appindicator3-dev pkg-config build-essential
+  librsvg2-dev libayatana-appindicator3-dev patchelf file pkg-config build-essential
 cargo build -p m4-cli          # только CLI, без GUI-зависимостей
 cd ui && npm install && npm run tauri:build
 ```
 
 ## Релизы
 
-Пуш тега вида `v1.0.0` запускает `.github/workflows/build.yml` на раннерах
+Пуш тега вида `v1.1.0` запускает `.github/workflows/build.yml` на раннерах
 Blacksmith и публикует GitHub-релиз с:
 
 - установщиком Windows (NSIS) и `m4ctl.exe`;
 - macOS `.dmg`, собранным нативно на Apple Silicon и на Intel;
-- портативным `tar.gz` и `.deb` для Linux x64 и arm64.
+- `AppImage` и портативный `tar.gz` для Linux x64 и arm64.
 
 Тот же workflow прогоняет тесты Rust и UI на каждый пуш и pull request.
 

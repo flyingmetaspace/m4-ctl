@@ -54,7 +54,8 @@ export function useBridge(onLog: (text: string) => void, onEvent: (event: string
         return { ok: true, state: reply.state, json: reply.json };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        callbacks.current.onLog(`[ui] ${label}: ${message}`);
+        // An automatic retry fails every few seconds offline; keep it out of the log.
+        if (!silent) callbacks.current.onLog(`[ui] ${label}: ${message}`);
         return { ok: false, error: message };
       } finally {
         count.current--;

@@ -43,6 +43,8 @@ import { translations, type Language } from "@/lib/translations";
 import { api } from "@/lib/tauri";
 import { usePreferences } from "@/hooks/usePreferences";
 import { useHeadphones } from "@/hooks/useHeadphones";
+import { useWindowFit } from "@/hooks/useWindowFit";
+import { describeLink } from "@/lib/connection";
 import { colourLabel, headphoneArt, resolveColour } from "@/lib/headphones";
 
 const TABS = ["controls", "equalizer", "behavior", "devices", "settings", "diagnostics"] as const;
@@ -194,6 +196,10 @@ export default function App() {
     run,
   } = headphones;
   const [tab, setTab] = React.useState<Tab>("controls");
+  // The page shell and the tab pane: the window is sized to their content.
+  const shellRef = React.useRef<HTMLDivElement>(null);
+  const scrollerRef = React.useRef<HTMLDivElement>(null);
+  useWindowFit(shellRef, scrollerRef, [tab]);
   const [exporting, setExporting] = React.useState(false);
   const [exportStatus, setExportStatus] = React.useState<{ ok: boolean; text: string } | null>(
     null,
@@ -222,13 +228,8 @@ export default function App() {
   }
 
   const busyOrOffline = !connected || busy;
-  const statusLabel = connected
-    ? t.connected
-    : status === "connecting"
-      ? t.connecting
-      : status === "error"
-        ? `${t.error}: ${statusText}`
-        : t.disconnected;
+  // A human headline; the raw error goes to the tooltip and the Diagnostics tab.
+  const link = describeLink(status, statusText, t);
 
   const tabLabel: Record<Tab, string> = {
     controls: t.controls,
@@ -241,13 +242,12 @@ export default function App() {
 
   return (
     <TooltipProvider delayDuration={250}>
-      <div className="app-shell mx-auto flex w-full max-w-md flex-col px-4 pb-4 pt-4">
-        <header className="flex items-start justify-between gap-3">
-          <div className="min-w-0 animate-fade-up">
-            <p className="label-caps">Momentum 4</p>
-            <p className="mt-0.5 text-lg font-semibold tracking-tight">Control</p>
-          </div>
-          <div className="flex items-center gap-1.5 animate-fade-up [animation-delay:60ms]">
+      <div
+        ref={shellRef}
+        className="app-shell relative mx-auto flex w-full max-w-md flex-col px-4 pb-4 pt-4"
+      >
+        <header className="flex items-center justify-end">
+          <div className="flex items-center gap-1.5 animate-fade-up">
             <Select value={language} onValueChange={(value) => setLanguage(value as Language)}>
               <SelectTrigger
                 aria-label={t.language}
@@ -299,22 +299,48 @@ export default function App() {
               <Badge variant="outline">{colourLabel(colour)}</Badge>
             </div>
 
-            <div className="flex items-center gap-2 text-xs">
+            {/* The row keeps one height whether or not the button is shown. */}
+            <div className="flex min-h-6 items-center gap-2 text-xs">
               <StatusDot status={status} />
-              <span
-                className={cn(
-                  "max-w-[230px] truncate",
-                  connected ? "text-foreground" : "text-muted-foreground",
-                )}
-              >
-                {statusLabel}
-              </span>
+              {link.hint ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      className="max-w-[230px] truncate text-muted-foreground underline decoration-dotted decoration-muted-foreground/60 underline-offset-4"
+                      aria-live="polite"
+                    >
+                      {link.label}
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    className="flex max-w-[300px] flex-col items-start gap-1 text-left"
+                  >
+                    <span className="leading-relaxed">{link.hint}</span>
+                    {link.detail ? (
+                      <span className="break-words font-mono text-[10px] leading-relaxed text-muted-foreground">
+                        {link.detail}
+                      </span>
+                    ) : null}
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                <span
+                  className={cn(
+                    "max-w-[230px] truncate",
+                    connected ? "text-foreground" : "text-muted-foreground",
+                  )}
+                  aria-live="polite"
+                >
+                  {link.label}
+                </span>
+              )}
               {busy ? <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" /> : null}
               {status !== "connected" && status !== "connecting" ? (
                 <Button
                   size="sm"
                   variant="outline"
-                  className="ml-1 h-6 px-2 text-[10px]"
+                  className="ml-1 h-6 px-2.5 text-xs"
                   onClick={() => void connect()}
                 >
                   {t.reconnect}
@@ -347,7 +373,7 @@ export default function App() {
             })}
           </TabsList>
 
-          <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+          <div ref={scrollerRef} className="no-scrollbar relative min-h-0 flex-1 overflow-y-auto">
             {/* Controls */}
             <TabsContent value="controls" className="flex flex-col gap-3">
               <Card className="animate-fade-up [animation-delay:40ms]">

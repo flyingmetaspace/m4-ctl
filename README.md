@@ -8,18 +8,18 @@ interface, one codebase for **Windows, macOS and Linux**.
 
 No cloud, no account, no telemetry. The app talks to the headset directly.
 
-## Download — v1.0.0
+## Download — v1.1.0
 
 Get the latest files from the
 [releases page](https://github.com/flyingmetaspace/m4-ctl/releases/latest).
 
 | Platform | Files |
 | --- | --- |
-| Windows 10/11 x64 | `MOMENTUM-4-Control-1.0.0-windows-x64-setup.exe` (installer), `…-m4ctl.exe` |
-| macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.0.0-macos-arm64.dmg` |
-| macOS 12+ Intel | `MOMENTUM-4-Control-1.0.0-macos-x64.dmg` |
-| Linux x64 | `MOMENTUM-4-Control-1.0.0-linux-x64.tar.gz` (portable), `.deb` |
-| Linux arm64 | `MOMENTUM-4-Control-1.0.0-linux-arm64.tar.gz` (portable), `.deb` |
+| Windows 10/11 x64 | `MOMENTUM-4-Control-1.1.0-windows-x64-setup.exe` (installer), `…-m4ctl.exe` |
+| macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.1.0-macos-arm64.dmg` |
+| macOS 12+ Intel | `MOMENTUM-4-Control-1.1.0-macos-x64.dmg` |
+| Linux x64 | `MOMENTUM-4-Control-1.1.0-linux-x64.AppImage`, `…-linux-x64.tar.gz` (portable) |
+| Linux arm64 | `MOMENTUM-4-Control-1.1.0-linux-arm64.AppImage`, `…-linux-arm64.tar.gz` (portable) |
 
 The builds are unsigned. Windows SmartScreen warns on first start; on macOS use
 right-click → **Open** (or `xattr -dr com.apple.quarantine "/Applications/MOMENTUM 4 Control.app"`).
@@ -59,8 +59,9 @@ platform, so no hard-coded RFCOMM channel is used.
 
 - The headset paired in the system Bluetooth settings.
 - Windows 10/11, macOS 12+ or Linux with BlueZ 5 and `bluetoothd` running.
-- Linux needs WebKitGTK 4.1 at runtime (installed with the `.deb`; for the
-  portable archive use your distribution's package).
+- Linux needs WebKitGTK 4.1 and GTK 3 from the distribution; neither the
+  AppImage nor the portable archive bundles them. The Linux builds target
+  glibc 2.39 (Ubuntu 24.04), so an older distribution has to build from source.
 - To build: Rust 1.89+, Node.js 20+, and the platform webview toolchain.
 
 ## Installing
@@ -71,24 +72,30 @@ and creates a Start-menu shortcut and an uninstaller.
 **macOS.** Open the `.dmg`, drag **MOMENTUM 4 Control** to Applications and launch
 it. Allow Bluetooth access when asked.
 
-**Linux (portable).**
+**Linux (AppImage).**
 
 ```bash
-tar -xzf MOMENTUM-4-Control-1.0.0-linux-x64.tar.gz
-cd MOMENTUM-4-Control-1.0.0-linux-x64
+chmod +x MOMENTUM-4-Control-1.1.0-linux-x64.AppImage
+./MOMENTUM-4-Control-1.1.0-linux-x64.AppImage
+```
+
+The AppImage needs FUSE 2. If it is missing, install `libfuse2t64` (Ubuntu 24.04)
+or `libfuse2`, or run the file with `--appimage-extract-and-run`. It is built on
+Ubuntu 24.04 and needs glibc 2.39 or newer.
+
+**Linux (portable archive).**
+
+```bash
+tar -xzf MOMENTUM-4-Control-1.1.0-linux-x64.tar.gz
+cd MOMENTUM-4-Control-1.1.0-linux-x64
 ./momentum-control
 ```
 
 Put `momentum-control` and `m4ctl` somewhere on `PATH` and install
 `momentum-control.desktop` and `momentum-control.png` if you want a menu entry.
-Or install the `.deb`:
 
-```bash
-sudo apt install ./MOMENTUM-4-Control-1.0.0-linux-x64.deb
-```
-
-Debian/Ubuntu runtime packages: `libwebkit2gtk-4.1-0`, `libgtk-3-0t64`,
-`libsoup-3.0-0`, `libayatana-appindicator3-1`. For builds add:
+Runtime packages: `libwebkit2gtk-4.1-0`, `libgtk-3-0t64`, `libsoup-3.0-0`,
+`libayatana-appindicator3-1`. For builds add:
 `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev
 libayatana-appindicator3-dev pkg-config build-essential`.
 
@@ -134,19 +141,19 @@ npm run tauri:dev
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
-  librsvg2-dev libayatana-appindicator3-dev pkg-config build-essential
+  librsvg2-dev libayatana-appindicator3-dev patchelf file pkg-config build-essential
 cargo build -p m4-cli          # CLI only, no GUI dependencies
 cd ui && npm install && npm run tauri:build
 ```
 
 ## Releases
 
-Pushing a tag like `v1.0.0` runs `.github/workflows/build.yml` on Blacksmith
+Pushing a tag like `v1.1.0` runs `.github/workflows/build.yml` on Blacksmith
 runners and publishes a GitHub release with:
 
 - the Windows NSIS installer and `m4ctl.exe`;
 - a macOS `.dmg` built natively on Apple Silicon and on Intel;
-- Linux portable `tar.gz` and `.deb` for x64 and arm64.
+- Linux `AppImage` and portable `tar.gz` for x64 and arm64.
 
 The same workflow runs the Rust and UI test suite on every push and pull request.
 
