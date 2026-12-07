@@ -2,7 +2,9 @@
 
 use crate::{Transport, TransportError};
 use async_trait::async_trait;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc as std_mpsc;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use windows::core::GUID;
@@ -21,6 +23,11 @@ const RX_LOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_ATTEMPTS: usize = 4;
 /// Backoff between connect attempts (multiplied by the attempt number).
 const CONNECT_BACKOFF: Duration = Duration::from_millis(400);
+/// A single WinRT connect step (device lookup, SDP, socket open). Without this
+/// a `.get()` on a powered-off headset can park forever and wedge the caller.
+const CONNECT_STEP_TIMEOUT: Duration = Duration::from_secs(10);
+/// Writing to a dead socket must not block the command queue indefinitely.
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn io(error: windows::core::Error) -> TransportError {
     TransportError::Io(error.message())
@@ -33,6 +40,9 @@ pub struct WindowsTransport {
     reader: Option<DataReader>,
     rx_task: Option<tokio::task::JoinHandle<()>>,
     frames: Option<mpsc::UnboundedReceiver<Vec<u8>>>,
+    /// Cleared the moment the reader stops (socket closed by the headset, read
+    /// error or watchdog), so callers can detect a dead channel.
+    alive: Arc<AtomicBool>,
     closed: bool,
 }
 
@@ -45,6 +55,7 @@ impl WindowsTransport {
             reader: None,
             rx_task: None,
             frames: None,
+            alive: Arc::new(AtomicBool::new(false)),
             closed: true,
         }
     }
@@ -63,6 +74,8 @@ impl WindowsTransport {
         // receives chunks. `LoadAsync(1)` blocks until at least one byte is
         // available, so an idle thread parks instead of spinning.
         let reader_for_task = reader.clone();
+        let alive = self.alive.clone();
+        alive.store(true, Ordering::SeqCst);
         self.rx_task = Some(tokio::task::spawn_blocking(move || {
             let reader = reader_for_task;
             loop {
@@ -97,6 +110,9 @@ impl WindowsTransport {
                     break;
                 }
             }
+            // Any exit means the channel is no longer usable: the headset
+            // dropped it, the read failed or the watchdog fired.
+            alive.store(false, Ordering::SeqCst);
         }));
 
         self.socket = Some(socket);
@@ -122,14 +138,26 @@ impl Transport for WindowsTransport {
         let mut last_error = None;
         for attempt in 0..CONNECT_ATTEMPTS {
             let address = self.address.clone();
-            match tokio::task::spawn_blocking(move || connect_blocking(address_int, &address)).await
-            {
-                Ok(Ok(socket)) => {
+            // Bound each attempt: a powered-off headset can make a WinRT `.get()`
+            // park indefinitely, which used to wedge the whole command queue.
+            let attempt_result = tokio::time::timeout(
+                CONNECT_STEP_TIMEOUT,
+                tokio::task::spawn_blocking(move || connect_blocking(address_int, &address)),
+            )
+            .await;
+            match attempt_result {
+                Ok(Ok(Ok(socket))) => {
                     self.attach(socket)?;
                     return Ok(());
                 }
-                Ok(Err(error)) => last_error = Some(error),
-                Err(error) => last_error = Some(TransportError::Io(error.to_string())),
+                Ok(Ok(Err(error))) => last_error = Some(error),
+                Ok(Err(error)) => last_error = Some(TransportError::Io(error.to_string())),
+                Err(_) => {
+                    last_error = Some(TransportError::Io(format!(
+                        "connect {:#x} timed out",
+                        address_int
+                    )))
+                }
             }
             if attempt + 1 < CONNECT_ATTEMPTS {
                 tokio::time::sleep(CONNECT_BACKOFF * (attempt as u32 + 1)).await;
@@ -139,36 +167,55 @@ impl Transport for WindowsTransport {
     }
 
     async fn send(&mut self, frame: &[u8]) -> Result<(), TransportError> {
+        if !self.alive.load(Ordering::SeqCst) {
+            return Err(TransportError::Io("socket not open".into()));
+        }
         let writer = self
             .writer
             .clone()
             .ok_or_else(|| TransportError::Io("socket not open".into()))?;
         let bytes = frame.to_vec();
-        tokio::task::spawn_blocking(move || -> Result<(), TransportError> {
+        let write = tokio::task::spawn_blocking(move || -> Result<(), TransportError> {
             writer.WriteBytes(&bytes).map_err(io)?;
             writer.StoreAsync().map_err(io)?.get().map_err(io)?;
             Ok(())
-        })
-        .await
-        .map_err(|error| TransportError::Io(error.to_string()))?
+        });
+        match tokio::time::timeout(SEND_TIMEOUT, write).await {
+            Ok(result) => result.map_err(|error| TransportError::Io(error.to_string()))?,
+            Err(_) => {
+                // The write did not complete: the channel is no longer sane.
+                self.alive.store(false, Ordering::SeqCst);
+                Err(TransportError::Io("write timed out".into()))
+            }
+        }
     }
 
     async fn recv_frame(&mut self, timeout: Duration) -> Result<Vec<u8>, TransportError> {
+        if !self.alive.load(Ordering::SeqCst) {
+            return Err(TransportError::Io("socket not open".into()));
+        }
         let Some(rx) = self.frames.as_mut() else {
             return Err(TransportError::Io("socket not open".into()));
         };
         match tokio::time::timeout(timeout, rx.recv()).await {
             Ok(Some(chunk)) => Ok(chunk),
-            Ok(None) | Err(_) => Ok(Vec::new()),
+            // `None` means the reader thread ended: report the lost channel
+            // instead of letting every reply wait out its timeout.
+            Ok(None) => Err(TransportError::Io("socket closed by the device".into())),
+            Err(_) if !self.alive.load(Ordering::SeqCst) => {
+                Err(TransportError::Io("socket closed by the device".into()))
+            }
+            Err(_) => Ok(Vec::new()),
         }
     }
 
     fn is_alive(&self) -> bool {
-        !self.closed && self.socket.is_some()
+        !self.closed && self.socket.is_some() && self.alive.load(Ordering::SeqCst)
     }
 
     async fn close(&mut self) {
         self.closed = true;
+        self.alive.store(false, Ordering::SeqCst);
         if let Some(task) = self.rx_task.take() {
             task.abort();
         }

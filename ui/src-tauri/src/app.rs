@@ -20,6 +20,10 @@ pub enum Status {
 
 pub struct App {
     pub service: Mutex<Option<Arc<Service>>>,
+    /// Serializes connection attempts so two callers cannot open two RFCOMM
+    /// channels to the same headset. Unlike the `service` lock it is not held by
+    /// ordinary reads or writes.
+    connect_gate: Mutex<()>,
     pub status: Mutex<Status>,
     pub last_error: Mutex<Option<String>>,
     pub last_state: Mutex<Option<HeadsetState>>,
@@ -37,6 +41,7 @@ impl App {
         let presets = PresetStore::load(data_dir.join("presets.json"));
         Self {
             service: Mutex::new(None),
+            connect_gate: Mutex::new(()),
             status: Mutex::new(Status::Idle),
             last_error: Mutex::new(None),
             last_state: Mutex::new(None),
@@ -59,17 +64,26 @@ impl App {
 
     /// Ensure a connected service, reusing the open session when possible.
     pub async fn ensure_service(self: &Arc<Self>) -> Result<Arc<Service>, String> {
-        {
-            let mut status = self.status.lock().await;
-            if *status != Status::Connected {
-                *status = Status::Connecting;
-            }
+        // Reuse the session only while its transport is still alive. A headset
+        // that was switched off leaves a socket that accepts no data, and
+        // caching it would make every later read wait out the full timeout.
+        if let Some(service) = self.live_service().await {
+            return Ok(service);
         }
-        let mut slot = self.service.lock().await;
-        if let Some(service) = slot.as_ref() {
-            return Ok(service.clone());
+
+        let _connecting = self.connect_gate.lock().await;
+        // Another caller may have connected while this one waited on the gate.
+        if let Some(service) = self.live_service().await {
+            return Ok(service);
         }
+        self.drop_service_locked().await;
+
+        *self.status.lock().await = Status::Connecting;
+        // The `service` lock must not be held across `connect()`: it can take
+        // several seconds, and every other caller would queue behind it and
+        // look frozen.
         let result = connect().await;
+        let mut slot = self.service.lock().await;
         match result {
             Ok(service) => {
                 *slot = Some(service.clone());
@@ -96,7 +110,33 @@ impl App {
         }
     }
 
+    /// The cached service, if its transport is still usable.
+    async fn live_service(&self) -> Option<Arc<Service>> {
+        let service = self.service.lock().await.clone()?;
+        if service.queue().is_alive().await {
+            Some(service)
+        } else {
+            None
+        }
+    }
+
     pub async fn drop_service(&self) {
+        let _connecting = self.connect_gate.lock().await;
+        self.drop_service_locked().await;
+    }
+
+    /// Discard the session after a failed command. Unlike [`drop_service`] this
+    /// never waits for an in-flight connect: while the slot is empty there is
+    /// nothing to drop, and the caller is already on an error path.
+    pub async fn invalidate_service(&self) {
+        if self.connect_gate.try_lock().is_ok() {
+            self.drop_service_locked().await;
+        }
+    }
+
+    /// Drop the session without taking the connect gate. Callers that already
+    /// hold it use this to avoid deadlocking against themselves.
+    async fn drop_service_locked(&self) {
         if let Some(service) = self.service.lock().await.take() {
             service.queue().close().await;
         }

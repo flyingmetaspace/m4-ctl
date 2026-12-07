@@ -57,6 +57,9 @@ export const translations = {
     diagnostics: "Diagnostics",
     // Equalizer
     soundMode: "Sound mode",
+    soundModeHint:
+      "A preset is just an EQ curve. Neutral and Podcast switch the equalizer off, so the curve no longer applies.",
+    customPreset: "custom",
     neutral: "Neutral",
     equalizerMode: "Equalizer",
     podcast: "Podcast",
@@ -154,6 +157,9 @@ export const translations = {
     devices: "Устройства",
     diagnostics: "Диагностика",
     soundMode: "Режим звука",
+    soundModeHint:
+      "Пресет — это просто кривая эквалайзера. «Нейтральный» и «Подкаст» выключают эквалайзер, и кривая перестаёт действовать.",
+    customPreset: "свой",
     neutral: "Нейтральный",
     equalizerMode: "Эквалайзер",
     podcast: "Подкаст",

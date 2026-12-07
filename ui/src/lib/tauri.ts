@@ -159,7 +159,8 @@ export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (settings: Settings) => invoke<null>("set_settings", { settings }),
   getLog: () => invoke<string[]>("get_log"),
-  exportDiagnostics: (path: string) => invoke<string | null>("export_diagnostics", { path }),
+  exportDiagnostics: (path: string, uiLog: string[]) =>
+    invoke<string | null>("export_diagnostics", { path, uiLog }),
 };
 
 /** Subscribe to device state broadcasts; returns an unsubscribe function. */

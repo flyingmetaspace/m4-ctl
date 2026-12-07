@@ -214,7 +214,7 @@ export default function App() {
     setExportStatus(null);
     try {
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      const saved = await api.exportDiagnostics(`${stamp}-diagnostics.json`);
+      const saved = await api.exportDiagnostics(`${stamp}-diagnostics.json`, headphones.log);
       setExportStatus(
         saved
           ? { ok: true, text: `${t.exportSaved}: ${saved}` }
@@ -406,7 +406,9 @@ export default function App() {
 
                   <NoiseBalance
                     level={level}
-                    disabled={busyOrOffline}
+                    // Adaptive picks its own mix; the headset ignores (and the
+                    // official app hides) a manual ANC/transparency balance.
+                    disabled={busyOrOffline || mode === "adaptive"}
                     ancLabel={t.ancLabel}
                     transparencyLabel={t.transparencyLabel}
                     onCommit={(value) => void run(`${value}`, () => api.setStrength(100 - value))}
@@ -457,7 +459,9 @@ export default function App() {
                         disabled={busyOrOffline}
                         t={t}
                         onChangeBand={(band, gain) =>
-                          void run(`eq ${band.index}`, () => api.setEqBand(band.index, gain))
+                          run(`eq ${band.index}`, () => api.setEqBand(band.index, gain)).then(
+                            (reply) => reply.ok,
+                          )
                         }
                         onSoundMode={(value) =>
                           void run(value, () =>

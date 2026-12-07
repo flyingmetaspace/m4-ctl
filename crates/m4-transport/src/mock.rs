@@ -56,6 +56,9 @@ struct MockState {
     connected: bool,
     /// When set, `send` records but answers nothing.
     silent: bool,
+    /// Simulates the headset dropping the channel: every call fails the way a
+    /// closed RFCOMM socket does.
+    dropped: bool,
 }
 
 fn spp(command: u16, payload: &[u8]) -> Vec<u8> {
@@ -107,6 +110,14 @@ impl MockTransport {
         self.inner.lock().unwrap().silent = true;
     }
 
+    /// Simulate the headset dropping the channel: the transport reports dead
+    /// and every further call fails.
+    pub fn drop_connection(&self) {
+        let mut state = self.inner.lock().unwrap();
+        state.dropped = true;
+        state.connected = false;
+    }
+
     /// Frames the client sent so far.
     pub fn sent(&self) -> Vec<Vec<u8>> {
         self.inner.lock().unwrap().sent.clone()
@@ -120,12 +131,19 @@ impl MockTransport {
 #[async_trait]
 impl Transport for MockTransport {
     async fn connect(&mut self) -> Result<(), TransportError> {
-        self.inner.lock().unwrap().connected = true;
+        let mut state = self.inner.lock().unwrap();
+        if state.dropped {
+            return Err(TransportError::Io("socket closed by the device".into()));
+        }
+        state.connected = true;
         Ok(())
     }
 
     async fn send(&mut self, frame: &[u8]) -> Result<(), TransportError> {
         let mut state = self.inner.lock().unwrap();
+        if state.dropped {
+            return Err(TransportError::Io("socket closed by the device".into()));
+        }
         state.sent.push(frame.to_vec());
         if state.silent || frame.len() < 8 {
             return Ok(());
@@ -159,8 +177,14 @@ impl Transport for MockTransport {
     async fn recv_frame(&mut self, timeout: Duration) -> Result<Vec<u8>, TransportError> {
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
-            if let Some(frame) = self.inner.lock().unwrap().incoming.pop_front() {
-                return Ok(frame);
+            {
+                let mut state = self.inner.lock().unwrap();
+                if state.dropped {
+                    return Err(TransportError::Io("socket closed by the device".into()));
+                }
+                if let Some(frame) = state.incoming.pop_front() {
+                    return Ok(frame);
+                }
             }
             if tokio::time::Instant::now() >= deadline {
                 return Ok(Vec::new());

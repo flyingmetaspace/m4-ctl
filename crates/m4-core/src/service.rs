@@ -190,7 +190,16 @@ impl Service {
         let _guard = self.gate.lock().await;
         self.ensure_writable("anc strength")?;
         let client = self.client();
-        let _before = self.read_snapshot_locked().await?;
+        let before = self.read_snapshot_locked().await?;
+        // Adaptive owns the ANC/transparency mix; the headset overrides a manual
+        // level, so accepting the write would report a success that never holds.
+        if before.noise_control.as_ref().map(NoiseControlState::mode)
+            == Some(NoiseControlMode::Adaptive)
+        {
+            return Err(CoreError::Other(
+                "ANC strength is set automatically in adaptive mode".into(),
+            ));
+        }
         let level = 100u8.saturating_sub(strength.min(100));
         client.set_anc_level(level).await?;
         let after = self.read_snapshot_locked().await?;

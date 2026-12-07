@@ -173,6 +173,43 @@ async fn switching_modes_never_rewrites_anti_wind() {
     }
 }
 
+#[tokio::test]
+async fn a_dropped_channel_surfaces_as_an_error() {
+    // Regression: switching the headset off while the app held a session left a
+    // socket that never answered, so every read waited out its full timeout.
+    let device = Scripted::new();
+    let service = device.service();
+    device.mock.drop_connection();
+
+    let started = tokio::time::Instant::now();
+    let result = service.read_snapshot().await;
+    assert!(result.is_err(), "a dead channel cannot yield a snapshot");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "read waited {:?} on a channel the headset dropped",
+        started.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn adaptive_mode_rejects_a_manual_level() {
+    // The headset chooses the ANC/transparency mix in Adaptive, so a manual
+    // strength would report success and then be overridden.
+    let device = Scripted::new();
+    device.answer();
+    let service = device.service();
+    service.refresh_identity().await.unwrap();
+    let result = service.set_anc_strength(80).await;
+    assert!(result.is_err(), "adaptive must refuse a manual ANC level");
+    // Reads still happen (the mode has to be known); the level write must not.
+    let wrote_level = device
+        .mock
+        .sent()
+        .iter()
+        .any(|frame| frame.len() >= 8 && u16::from_be_bytes([frame[6], frame[7]]) == 0x1A02);
+    assert!(!wrote_level, "SetAncLevel must not reach the headset");
+}
+
 #[test]
 fn feature_gate_targets_the_m4() {
     let gate = FeatureGate::new(

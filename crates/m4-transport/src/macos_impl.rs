@@ -180,9 +180,14 @@ impl Transport for MacTransport {
     }
 
     async fn recv_frame(&mut self, timeout: Duration) -> Result<Vec<u8>, TransportError> {
+        if !self.is_alive() {
+            return Err(TransportError::Io("RFCOMM channel closed".into()));
+        }
         match tokio::time::timeout(timeout, self.frames.recv()).await {
             Ok(Some(chunk)) => Ok(chunk),
-            Ok(None) | Err(_) => Ok(Vec::new()),
+            Ok(None) => Err(TransportError::Io("RFCOMM channel closed".into())),
+            Err(_) if !self.is_alive() => Err(TransportError::Io("RFCOMM channel closed".into())),
+            Err(_) => Ok(Vec::new()),
         }
     }
 

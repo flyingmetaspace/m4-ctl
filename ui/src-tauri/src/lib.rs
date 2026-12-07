@@ -38,13 +38,20 @@ fn file_writer(
     move || sink.clone()
 }
 
+/// Trace log written by the release build (see `run`). Shared with the
+/// diagnostics export so the report can point at, and quote, the real log.
+pub fn trace_log_path() -> std::path::PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("m4control.log")
+}
+
 pub fn run() {
     // A bundle launched with `open` has no useful stderr, so trace to a file
     // as well; it is the only way to see protocol traffic in release builds.
-    let log_path = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("m4control.log");
+    let log_path = trace_log_path();
     let file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

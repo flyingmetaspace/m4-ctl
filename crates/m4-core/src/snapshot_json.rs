@@ -182,4 +182,10 @@ impl SnapshotJson {
     pub fn to_json(state: &HeadsetState) -> String {
         serde_json::to_string_pretty(&Self::from_state(state)).unwrap_or_else(|_| "{}".into())
     }
+
+    /// The snapshot as a JSON value, so it can be embedded in a larger report
+    /// as a real object instead of a string-encoded one.
+    pub fn to_value(state: &HeadsetState) -> serde_json::Value {
+        serde_json::to_value(Self::from_state(state)).unwrap_or(serde_json::Value::Null)
+    }
 }

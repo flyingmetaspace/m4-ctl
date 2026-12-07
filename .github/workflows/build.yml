@@ -14,7 +14,7 @@ env:
   CARGO_TERM_COLOR: always
   NODE_VERSION: "22"
   # Keep in sync with Cargo.toml, ui/package.json and tauri.conf.json.
-  VERSION: "1.1.2"
+  VERSION: "1.1.3"
 
 jobs:
   test:
@@ -314,36 +314,49 @@ jobs:
           files: artifacts/*
           fail_on_unmatched_files: true
           draft: false
-          prerelease: false
+          prerelease: true
           body: |
+            **Test release.** This build is published as a pre-release to try the
+            fixes below; expect rough edges and report them.
+
             ## Install
 
             | Platform | Files |
             | --- | --- |
-            | Windows 10/11 x64 | `MOMENTUM-4-Control-1.1.2-windows-x64-setup.exe`, `m4ctl.exe` |
-            | macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.1.2-macos-arm64.dmg` |
-            | macOS 12+ Intel | `MOMENTUM-4-Control-1.1.2-macos-x64.dmg` |
-            | Linux x64 | `MOMENTUM-4-Control-1.1.2-linux-x64.AppImage`, `.tar.gz` |
-            | Linux arm64 | `MOMENTUM-4-Control-1.1.2-linux-arm64.AppImage`, `.tar.gz` |
+            | Windows 10/11 x64 | `MOMENTUM-4-Control-1.1.3-windows-x64-setup.exe`, `m4ctl.exe` |
+            | macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.1.3-macos-arm64.dmg` |
+            | macOS 12+ Intel | `MOMENTUM-4-Control-1.1.3-macos-x64.dmg` |
+            | Linux x64 | `MOMENTUM-4-Control-1.1.3-linux-x64.AppImage`, `.tar.gz` |
+            | Linux arm64 | `MOMENTUM-4-Control-1.1.3-linux-arm64.AppImage`, `.tar.gz` |
 
             Builds are unsigned. Windows SmartScreen will warn on first launch; on macOS right-click the app and choose **Open**. macOS will ask for Bluetooth access - allow it. On Linux the headphones must be paired and `bluetoothd` must be running.
 
             ## Fixed
 
-            - The bottom edge of the last card is no longer clipped by a pixel or two: the window keeps a small margin below the page, so the border and the rounded corner are always fully visible.
-            - The window is no longer shorter than the page on macOS and Windows. The app measures the active tab and adjusts its own height until the content fits, whatever size the platform reports.
-            - The window fits the active tab content, so there is no empty space below the cards. Tabs taller than the screen scroll inside the pane and show a slim scrollbar.
-            - Connection status is now human-readable instead of showing a raw error (`Error: connect`). The technical reason is still available on hover and in the Diagnostics tab.
-            - Automatic reconnect no longer flickers between "Connecting..." and "Connection failed" and no longer spams the log; silent retries keep the status stable and duplicate errors are logged once.
+            - Switching the headphones off and on again while the app was open left
+              it stuck on a dead Bluetooth channel. A dropped channel is now
+              detected immediately instead of waiting out every reply timeout, and
+              the next read reconnects from scratch.
+            - Connecting no longer holds the session lock for the whole attempt, so
+              the window and the tray keep responding while the app retries.
+            - WinRT connect and write calls are bounded by a timeout instead of
+              hanging indefinitely on a powered-off headset.
+            - Equalizer bands can be dragged again. The sliders used to snap back
+              to the old value mid-drag.
+
+            ## Added
+
+            - Equalizer band values can be typed in directly, not only dragged.
+            - Diagnostics export now includes the connection status and last error,
+              the app log, the UI log and the tail of the trace log, and the device
+              state is embedded as a real object.
+            - Custom EQ presets can be saved and deleted while the headphones are
+              disconnected.
 
             ## Changed
 
-            - Removed the "Momentum 4 / Control" labels from the header.
-
-            ## Packaging
-
-            - Linux: ships an `AppImage` for x64/arm64 instead of a `.deb`. The portable `.tar.gz` is still included.
-
-            ## Linux
-
-            The `AppImage` needs no installation: `chmod +x` and run it. It requires FUSE 2 (`libfuse2t64` on Ubuntu 24.04) and system WebKitGTK 4.1/GTK 3. Builds target Ubuntu 24.04 (glibc 2.39+). The portable `.tar.gz` contains the same app plus `m4ctl` and a `.desktop` file.
+            - ANC strength and transparency can no longer be changed in Adaptive
+              mode, matching the official app: the headset chooses the mix itself.
+            - The separate "Sound mode" and "Preset" pickers are now one control,
+              because a preset is only an EQ curve and applies in the Equalizer
+              mode.

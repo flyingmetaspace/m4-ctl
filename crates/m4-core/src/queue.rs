@@ -83,6 +83,13 @@ impl GaiaQueue {
         self.reader.lock().await.reset();
     }
 
+    /// Whether the underlying transport is still usable. A channel the headset
+    /// dropped reports dead here, so callers can rebuild the session instead of
+    /// sending into a socket that will never answer.
+    pub async fn is_alive(&self) -> bool {
+        self.transport.lock().await.is_alive()
+    }
+
     /// Send a command and wait for its reply.
     pub async fn send(
         &self,

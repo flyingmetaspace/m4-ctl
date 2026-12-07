@@ -8,18 +8,18 @@ interface, one codebase for **Windows, macOS and Linux**.
 
 No cloud, no account, no telemetry. The app talks to the headset directly.
 
-## Download — v1.1.2
+## Download — v1.1.3
 
 Get the latest files from the
 [releases page](https://github.com/flyingmetaspace/m4-ctl/releases/latest).
 
 | Platform | Files |
 | --- | --- |
-| Windows 10/11 x64 | `MOMENTUM-4-Control-1.1.2-windows-x64-setup.exe` (installer), `…-m4ctl.exe` |
-| macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.1.2-macos-arm64.dmg` |
-| macOS 12+ Intel | `MOMENTUM-4-Control-1.1.2-macos-x64.dmg` |
-| Linux x64 | `MOMENTUM-4-Control-1.1.2-linux-x64.AppImage`, `…-linux-x64.tar.gz` (portable) |
-| Linux arm64 | `MOMENTUM-4-Control-1.1.2-linux-arm64.AppImage`, `…-linux-arm64.tar.gz` (portable) |
+| Windows 10/11 x64 | `MOMENTUM-4-Control-1.1.3-windows-x64-setup.exe` (installer), `…-m4ctl.exe` |
+| macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.1.3-macos-arm64.dmg` |
+| macOS 12+ Intel | `MOMENTUM-4-Control-1.1.3-macos-x64.dmg` |
+| Linux x64 | `MOMENTUM-4-Control-1.1.3-linux-x64.AppImage`, `…-linux-x64.tar.gz` (portable) |
+| Linux arm64 | `MOMENTUM-4-Control-1.1.3-linux-arm64.AppImage`, `…-linux-arm64.tar.gz` (portable) |
 
 The builds are unsigned. Windows SmartScreen warns on first start; on macOS use
 right-click → **Open** (or `xattr -dr com.apple.quarantine "/Applications/MOMENTUM 4 Control.app"`).
@@ -75,8 +75,8 @@ it. Allow Bluetooth access when asked.
 **Linux (AppImage).**
 
 ```bash
-chmod +x MOMENTUM-4-Control-1.1.2-linux-x64.AppImage
-./MOMENTUM-4-Control-1.1.2-linux-x64.AppImage
+chmod +x MOMENTUM-4-Control-1.1.3-linux-x64.AppImage
+./MOMENTUM-4-Control-1.1.3-linux-x64.AppImage
 ```
 
 The AppImage needs FUSE 2. If it is missing, install `libfuse2t64` (Ubuntu 24.04)
@@ -86,8 +86,8 @@ Ubuntu 24.04 and needs glibc 2.39 or newer.
 **Linux (portable archive).**
 
 ```bash
-tar -xzf MOMENTUM-4-Control-1.1.2-linux-x64.tar.gz
-cd MOMENTUM-4-Control-1.1.2-linux-x64
+tar -xzf MOMENTUM-4-Control-1.1.3-linux-x64.tar.gz
+cd MOMENTUM-4-Control-1.1.3-linux-x64
 ./momentum-control
 ```
 
@@ -148,7 +148,7 @@ cd ui && npm install && npm run tauri:build
 
 ## Releases
 
-Pushing a tag like `v1.1.2` runs `.github/workflows/build.yml` on Blacksmith
+Pushing a tag like `v1.1.3` runs `.github/workflows/build.yml` on Blacksmith
 runners and publishes a GitHub release with:
 
 - the Windows NSIS installer and `m4ctl.exe`;

@@ -18,9 +18,19 @@ fn emit_state(app: &AppHandle, snapshot: &HeadsetState) {
 
 async fn read(app: &Arc<App>) -> Result<StateReply, String> {
     let service = app.ensure_service().await?;
-    let snapshot = service.read_snapshot().await.map_err(model::error)?;
-    app.remember(&snapshot).await;
-    Ok(model::snapshot(&snapshot))
+    match service.read_snapshot().await {
+        Ok(snapshot) => {
+            app.remember(&snapshot).await;
+            Ok(model::snapshot(&snapshot))
+        }
+        Err(error) => {
+            // A failed read means the channel is no longer trustworthy (headset
+            // switched off, out of range). Drop the session so the next call
+            // reconnects instead of hammering a dead socket.
+            app.invalidate_service().await;
+            Err(model::error(error))
+        }
+    }
 }
 
 async fn write(
@@ -38,7 +48,7 @@ async fn write(
         Err(error) => {
             // A rejected or unconfirmed transaction leaves the session
             // suspect: drop it so the next read reconnects from scratch.
-            app.drop_service().await;
+            app.invalidate_service().await;
             Err(error.to_string())
         }
     }
@@ -427,16 +437,42 @@ pub async fn export_diagnostics(
     handle: AppHandle,
     app: Shared<'_>,
     path: String,
+    ui_log: Vec<String>,
 ) -> Result<Option<String>, String> {
     let app = app.inner().clone();
     let snapshot = app.last_state.lock().await.clone();
-    let logs = app.log.lock().await.clone();
+    let status = format!("{:?}", *app.status.lock().await).to_lowercase();
+    let last_error = app.last_error.lock().await.clone();
+    let backend_log = app.log.lock().await.clone();
+    let settings = app.settings.lock().await.clone();
+
+    // The trace file is the only place protocol and transport errors land; a
+    // report without it cannot explain "it will not connect".
+    let trace_path = crate::trace_log_path();
+    let trace_tail = read_tail(&trace_path, 400);
+
     let report = serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "platform": std::env::consts::OS,
         "architecture": std::env::consts::ARCH,
-        "logs": logs,
-        "state": snapshot.map(|state| m4_core::snapshot_json::SnapshotJson::to_json(&state)),
+        "timestamp": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default(),
+        "connection": {
+            "status": status,
+            "last_error": last_error,
+        },
+        "trace_log": {
+            "path": trace_path.to_string_lossy(),
+            "lines": trace_tail,
+        },
+        "settings": settings,
+        // The structured snapshot, as a real object rather than a JSON string
+        // nested inside the report.
+        "state": snapshot.as_ref().map(m4_core::snapshot_json::SnapshotJson::to_value),
+        "backend_log": backend_log,
+        "ui_log": ui_log,
     });
     let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     // Anonymise Bluetooth addresses before the report leaves the machine.
@@ -479,6 +515,17 @@ pub async fn export_diagnostics(
     std::fs::write(&target, text).map_err(|error| error.to_string())?;
     reveal(&target);
     Ok(Some(target.to_string_lossy().into_owned()))
+}
+
+/// Last `max_lines` lines of a text file, with the newest kept. A missing or
+/// unreadable file yields an empty list: the report still has everything else.
+fn read_tail(path: &std::path::Path, max_lines: usize) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(max_lines);
+    lines[start..].iter().map(|line| line.to_string()).collect()
 }
 
 /// Show the saved file in the platform file manager.

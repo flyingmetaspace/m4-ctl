@@ -110,3 +110,34 @@ async fn modes_are_decoded_from_a_real_frame() {
     assert_eq!(modes.get(1), Some(2));
     assert_eq!(modes.get(3), Some(1));
 }
+
+#[tokio::test]
+async fn a_dropped_channel_reports_dead() {
+    let mock = MockTransport::new();
+    let queue = queue_with(&mock);
+    queue.transport().lock().await.connect().await.unwrap();
+    assert!(queue.is_alive().await, "a freshly opened channel is alive");
+    mock.drop_connection();
+    assert!(!queue.is_alive().await, "a closed channel must be detected");
+}
+
+#[tokio::test]
+async fn a_dropped_channel_fails_fast_instead_of_timing_out() {
+    // The headset was switched off while the app held the session open. The
+    // read must fail at once rather than sit out the 5 s reply timeout.
+    let mock = MockTransport::new();
+    let queue = queue_with(&mock);
+    mock.drop_connection();
+
+    let started = tokio::time::Instant::now();
+    let result = queue.send(&GET_ANC_ENABLED, &[]).await;
+    assert!(
+        matches!(result, Err(CoreError::Transport(_))),
+        "expected a transport error, got {result:?}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "a dropped channel took {:?} to fail",
+        started.elapsed()
+    );
+}
