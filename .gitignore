@@ -15,6 +15,7 @@ ui/src-tauri/gen/
 *.log
 .DS_Store
 STATUS.local.md
+.opencode/
 screenshot*.png
 shot*.png
 .commandcode/

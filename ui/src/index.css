@@ -126,6 +126,20 @@
   }
 
   /*
+   * When the pane is taller than the screen it scrolls; show the scrollbar so
+   * the bottom edge reads as "more below" instead of content eaten by the
+   * window.
+   */
+  .app-shell[data-clipped] .no-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+  .app-shell[data-clipped] .no-scrollbar::-webkit-scrollbar {
+    display: block;
+    width: 8px;
+  }
+
+  /*
    * The native window is resized to the page by `useWindowFit`, so the shell
    * only has to promise at least one screenful while the page is measured.
    */
