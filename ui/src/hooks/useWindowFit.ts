@@ -7,6 +7,7 @@ import {
   LogicalSize,
   PhysicalPosition,
   primaryMonitor,
+  type Monitor,
 } from "@tauri-apps/api/window";
 
 /**
@@ -49,6 +50,29 @@ function naturalHeight(shell: HTMLElement, scroller: HTMLElement): number {
   return Math.ceil(paneTop + paneHeight + extra + padBottom);
 }
 
+/**
+ * Height of the display's work area (the screen without its menu bar, Dock or
+ * taskbar) in CSS pixels. The caller subtracts the native title bar from it.
+ *
+ * `monitor` is the host's answer only when it is trustworthy: macOS reports no
+ * screen until AppKit assigns one (`window().screen()` is `nil`), and then the
+ * work area silently degrades to the whole display measured with a scale factor
+ * of 1. That turned the cap into the full display and let the window grow past
+ * the bottom of the screen, so such an answer is rejected by the caller and the
+ * page's own screen is used instead. Whichever source answers, the smaller one
+ * wins: overrunning the screen is the failure being fixed, while erring small
+ * only makes a tall tab scroll.
+ */
+function workAreaHeight(monitor: Monitor | null): number {
+  const availHeight = window.screen?.availHeight;
+  const fromPage =
+    typeof availHeight === "number" && availHeight > 0 ? availHeight : Number.POSITIVE_INFINITY;
+  const fromHost = monitor
+    ? monitor.workArea.size.height / monitor.scaleFactor
+    : Number.POSITIVE_INFINITY;
+  return Math.min(fromHost, fromPage);
+}
+
 /** Two frames and a tick, so a native resize is visible to `innerSize()`. */
 const settle = () =>
   new Promise<void>((resolve) => {
@@ -71,52 +95,88 @@ async function resize(
   const appWindow = getCurrentWindow();
   const monitor =
     (await currentMonitor().catch(() => null)) ?? (await primaryMonitor().catch(() => null));
-  const scale = monitor?.scaleFactor ?? (await appWindow.scaleFactor());
+  // Physical sizes must be divided by the CSS pixel ratio, and the page's own
+  // ratio is the one that matches `window.innerHeight`. The monitor reports its
+  // own scale factor, but that is exactly what macOS gets wrong when it cannot
+  // resolve the window's screen (it falls back to 1 while the display is 2x),
+  // which would make the title-bar height below absurdly large.
+  const scale =
+    window.devicePixelRatio || monitor?.scaleFactor || (await appWindow.scaleFactor());
+  // A monitor that describes the whole display in 1x units cannot be used for
+  // either the size cap or the position clamp; see `workAreaHeight`.
+  const hostMonitor =
+    monitor && Math.abs(monitor.scaleFactor - scale) < 0.01 ? monitor : null;
   const innerSize = await appWindow.innerSize();
   const width = innerSize.toLogical(scale).width;
 
+  // `window.innerHeight` is the height the page really gets. `innerSize()` can
+  // report the requested or outer size before macOS applies it, so correcting
+  // against it leaves the window a title bar short.
+  let page = window.innerHeight;
   // The title bar is added on top of the page; the work area already excludes
   // the taskbar or Dock.
-  const chrome = (await appWindow.outerSize()).height - innerSize.height;
+  const chrome = Math.max(0, (await appWindow.outerSize()).toLogical(scale).height - page);
 
-  let limit = Number.POSITIVE_INFINITY;
-  if (monitor) {
-    limit = Math.floor((monitor.workArea.size.height - chrome) / scale);
-  }
-  const want = Math.min(natural + SLACK, Math.max(limit, 1));
+  // Never ask for more than the screen can show: a tab taller than the display
+  // is capped here and scrolls inside the pane instead of running off-screen.
+  const limit = Math.max(workAreaHeight(hostMonitor) - chrome, 1);
+  const want = Math.min(natural + SLACK, limit);
 
   // Some platforms take `setSize` as the outer size and hand back a smaller
-  // client height (macOS subtracts the title bar), so remember the measured
-  // difference and aim the request past it. Learning it once keeps a tab
-  // change to a single resize instead of an intermediate wrong size.
+  // page (macOS subtracts the title bar), so remember the measured difference
+  // and aim the request past it. Learning it once keeps a tab change to a
+  // single resize instead of an intermediate wrong size.
   let offset = offsetRef.current;
-  let inner = innerSize.toLogical(scale).height;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    if (Math.abs(want - inner) <= 0.5) break;
+    if (Math.abs(want - page) <= 0.5) break;
     const request = want - offset;
     await appWindow.setSize(new LogicalSize(width, request));
     await settle();
-    const next = (await appWindow.innerSize()).toLogical(scale).height;
-    offset = next - request;
-    offsetRef.current = offset;
+    const next = window.innerHeight;
+    const measured = next - request;
+    // Learn the frame offset only when the gap is about a title bar. A bigger
+    // gap means the platform clamped the request (a window cannot be taller
+    // than the display), and treating that as an offset would make every later
+    // request overshoot by the clamped amount.
+    if (Math.abs(measured) <= chrome + 2) {
+      offset = measured;
+      offsetRef.current = offset;
+    }
     // The platform ignored or clamped the request; another try will not help.
-    if (Math.abs(next - inner) < 0.5) break;
-    inner = next;
+    if (Math.abs(next - page) < 0.5) break;
+    page = next;
   }
 
   // The page is taller than the window: either the tab is taller than the
   // screen or the platform clamped the size. Let the pane scroll (with the
   // slim scrollbar from index.css) instead of hiding the bottom of the card.
-  shell.toggleAttribute("data-clipped", natural + SLACK > inner);
+  shell.toggleAttribute("data-clipped", natural + SLACK > page);
 
-  if (!monitor) return;
-  // A window growing near the bottom edge is pulled up so nothing goes off-screen.
-  const { position: area, size: work } = monitor.workArea;
-  const position = await appWindow.outerPosition();
+  // A window growing near the bottom edge is pulled up so nothing goes
+  // off-screen. The host's work area is exact; the page's own screen metrics
+  // stand in when the host could not name one (see `workAreaHeight`).
   const outer = await appWindow.outerSize();
-  const y = Math.max(area.y, Math.min(position.y, area.y + work.height - outer.height));
-  if (y !== position.y) {
-    await appWindow.setPosition(new PhysicalPosition(position.x, y));
+  const position = await appWindow.outerPosition();
+
+  let areaTop: number;
+  let areaBottom: number;
+  if (hostMonitor) {
+    const { position: area, size: work } = hostMonitor.workArea;
+    areaTop = area.y;
+    areaBottom = area.y + work.height;
+  } else {
+    // `availHeight` is in CSS pixels while `position` is physical; only the
+    // primary display's origin is known, so a window whose origin is outside
+    // it is left to the window manager.
+    const screenHeight = window.screen.height * scale;
+    if (position.y < 0 || position.y >= screenHeight) return;
+    areaTop = 0;
+    areaBottom = window.screen.availHeight * scale;
+  }
+
+  const y = Math.max(areaTop, Math.min(position.y, areaBottom - outer.height));
+  if (Math.abs(y - position.y) >= 0.5) {
+    await appWindow.setPosition(new PhysicalPosition(position.x, Math.round(y)));
   }
 }
 
