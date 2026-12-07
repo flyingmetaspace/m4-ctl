@@ -8,17 +8,17 @@ Bluetooth SPP (RFCOMM) и протоколу GAIA3. Нативное ядро н
 
 Без облака, аккаунта и телеметрии. Приложение общается с наушниками напрямую.
 
-## Скачать — v1.1.1
+## Скачать — v1.1.2
 
 Файлы лежат на [странице релизов](https://github.com/flyingmetaspace/m4-ctl/releases/latest).
 
 | Платформа | Файлы |
 | --- | --- |
-| Windows 10/11 x64 | `MOMENTUM-4-Control-1.1.1-windows-x64-setup.exe` (установщик), `…-m4ctl.exe` |
-| macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.1.1-macos-arm64.dmg` |
-| macOS 12+ Intel | `MOMENTUM-4-Control-1.1.1-macos-x64.dmg` |
-| Linux x64 | `MOMENTUM-4-Control-1.1.1-linux-x64.AppImage`, `…-linux-x64.tar.gz` (портативный) |
-| Linux arm64 | `MOMENTUM-4-Control-1.1.1-linux-arm64.AppImage`, `…-linux-arm64.tar.gz` (портативный) |
+| Windows 10/11 x64 | `MOMENTUM-4-Control-1.1.2-windows-x64-setup.exe` (установщик), `…-m4ctl.exe` |
+| macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.1.2-macos-arm64.dmg` |
+| macOS 12+ Intel | `MOMENTUM-4-Control-1.1.2-macos-x64.dmg` |
+| Linux x64 | `MOMENTUM-4-Control-1.1.2-linux-x64.AppImage`, `…-linux-x64.tar.gz` (портативный) |
+| Linux arm64 | `MOMENTUM-4-Control-1.1.2-linux-arm64.AppImage`, `…-linux-arm64.tar.gz` (портативный) |
 
 Сборки не подписаны. Windows SmartScreen предупредит при первом запуске; на macOS
 откройте через правую кнопку → **Открыть** (или
@@ -76,8 +76,8 @@ UUID сервиса GAIA (`a2129ff3-081b-4c45-8afe-469d9c4842ec`) резолви
 **Linux (AppImage).**
 
 ```bash
-chmod +x MOMENTUM-4-Control-1.1.1-linux-x64.AppImage
-./MOMENTUM-4-Control-1.1.1-linux-x64.AppImage
+chmod +x MOMENTUM-4-Control-1.1.2-linux-x64.AppImage
+./MOMENTUM-4-Control-1.1.2-linux-x64.AppImage
 ```
 
 Для AppImage нужен FUSE 2. Если его нет, поставьте `libfuse2t64` (Ubuntu 24.04)
@@ -87,8 +87,8 @@ chmod +x MOMENTUM-4-Control-1.1.1-linux-x64.AppImage
 **Linux (портативный архив).**
 
 ```bash
-tar -xzf MOMENTUM-4-Control-1.1.1-linux-x64.tar.gz
-cd MOMENTUM-4-Control-1.1.1-linux-x64
+tar -xzf MOMENTUM-4-Control-1.1.2-linux-x64.tar.gz
+cd MOMENTUM-4-Control-1.1.2-linux-x64
 ./momentum-control
 ```
 
@@ -149,7 +149,7 @@ cd ui && npm install && npm run tauri:build
 
 ## Релизы
 
-Пуш тега вида `v1.1.1` запускает `.github/workflows/build.yml` на раннерах
+Пуш тега вида `v1.1.2` запускает `.github/workflows/build.yml` на раннерах
 Blacksmith и публикует GitHub-релиз с:
 
 - установщиком Windows (NSIS) и `m4ctl.exe`;

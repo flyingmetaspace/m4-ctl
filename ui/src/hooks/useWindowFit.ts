@@ -9,8 +9,13 @@ import {
   primaryMonitor,
 } from "@tauri-apps/api/window";
 
-/** Height differences below this are pixel rounding, not a real gap. */
-const TOLERANCE = 1;
+/**
+ * Extra pixels of window height. The scroll container ends exactly where the
+ * last card ends, so a fractional layout height lets the browser clip the
+ * card's bottom border and rounded corner by a pixel or two. The margin keeps
+ * them inside the scrollport; it reads as part of the shell's bottom padding.
+ */
+const SLACK = 3;
 /** How many times one resize may be corrected (some platforms cut the frame). */
 const MAX_PASSES = 4;
 
@@ -44,18 +49,6 @@ function naturalHeight(shell: HTMLElement, scroller: HTMLElement): number {
   return Math.ceil(paneTop + paneHeight + extra + padBottom);
 }
 
-/**
- * How much taller the page is than the window, in CSS pixels. The shell grows
- * with its content (`min-height: 100vh`) unless it is pinned to the viewport
- * because the pane scrolls.
- */
-function contentOverflow(shell: HTMLElement, scroller: HTMLElement): number {
-  if (shell.hasAttribute("data-clipped")) {
-    return scroller.scrollHeight - scroller.clientHeight;
-  }
-  return shell.getBoundingClientRect().height - window.innerHeight;
-}
-
 /** Two frames and a tick, so a native resize is visible to `innerSize()`. */
 const settle = () =>
   new Promise<void>((resolve) => {
@@ -72,8 +65,8 @@ const settle = () =>
 
 async function resize(
   shell: HTMLElement,
-  scroller: HTMLElement,
   natural: number,
+  offsetRef: React.MutableRefObject<number>,
 ): Promise<void> {
   const appWindow = getCurrentWindow();
   const monitor =
@@ -90,32 +83,31 @@ async function resize(
   if (monitor) {
     limit = Math.floor((monitor.workArea.size.height - chrome) / scale);
   }
-  const want = Math.min(natural, Math.max(limit, 1));
+  const want = Math.min(natural + SLACK, Math.max(limit, 1));
 
-  // A tab taller than the screen keeps a window the size of the work area and
-  // scrolls inside. The scrollbar is shown (see index.css) so the bottom edge
-  // reads as "more below", not as content eaten by the window.
-  shell.toggleAttribute("data-clipped", want < natural);
-
-  // Some platforms hand back a client height smaller than the requested one
-  // (macOS subtracts the title bar from `setSize`) and late layout shifts can
-  // make the measured height stale. Correct by what the page really shows
-  // until it fits, then fall back to the wanted height to shrink.
+  // Some platforms take `setSize` as the outer size and hand back a smaller
+  // client height (macOS subtracts the title bar), so remember the measured
+  // difference and aim the request past it. Learning it once keeps a tab
+  // change to a single resize instead of an intermediate wrong size.
+  let offset = offsetRef.current;
   let inner = innerSize.toLogical(scale).height;
-  let request = inner;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const overflow = contentOverflow(shell, scroller);
-    // Never grow past the work area: the pane scrolls there instead.
-    const goal = overflow > TOLERANCE ? Math.min(inner + overflow, want) : want;
-    const step = goal - inner;
-    if (Math.abs(step) <= TOLERANCE) break;
-    // Correct the *request*, not the measured size: if the platform reserves
-    // the frame out of the request, the next try lands on the goal exactly.
-    request += step;
+    if (Math.abs(want - inner) <= 0.5) break;
+    const request = want - offset;
     await appWindow.setSize(new LogicalSize(width, request));
     await settle();
-    inner = (await appWindow.innerSize()).toLogical(scale).height;
+    const next = (await appWindow.innerSize()).toLogical(scale).height;
+    offset = next - request;
+    offsetRef.current = offset;
+    // The platform ignored or clamped the request; another try will not help.
+    if (Math.abs(next - inner) < 0.5) break;
+    inner = next;
   }
+
+  // The page is taller than the window: either the tab is taller than the
+  // screen or the platform clamped the size. Let the pane scroll (with the
+  // slim scrollbar from index.css) instead of hiding the bottom of the card.
+  shell.toggleAttribute("data-clipped", natural + SLACK > inner);
 
   if (!monitor) return;
   // A window growing near the bottom edge is pulled up so nothing goes off-screen.
@@ -142,6 +134,7 @@ export function useWindowFit(
   deps: React.DependencyList,
 ) {
   const queue = React.useRef(Promise.resolve());
+  const offset = React.useRef(0);
 
   React.useLayoutEffect(() => {
     const shell = shellRef.current;
@@ -155,7 +148,7 @@ export function useWindowFit(
     const fit = () => {
       const natural = naturalHeight(shell, scroller);
       queue.current = queue.current
-        .then(() => resize(shell, scroller, natural))
+        .then(() => resize(shell, natural, offset))
         .catch(() => {
           // Not inside Tauri: keep a viewport-sized page that scrolls inside.
           shell.setAttribute("data-clipped", "");

@@ -14,7 +14,7 @@ env:
   CARGO_TERM_COLOR: always
   NODE_VERSION: "22"
   # Keep in sync with Cargo.toml, ui/package.json and tauri.conf.json.
-  VERSION: "1.1.1"
+  VERSION: "1.1.2"
 
 jobs:
   test:
@@ -320,17 +320,18 @@ jobs:
 
             | Platform | Files |
             | --- | --- |
-            | Windows 10/11 x64 | `MOMENTUM-4-Control-1.1.1-windows-x64-setup.exe`, `m4ctl.exe` |
-            | macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.1.1-macos-arm64.dmg` |
-            | macOS 12+ Intel | `MOMENTUM-4-Control-1.1.1-macos-x64.dmg` |
-            | Linux x64 | `MOMENTUM-4-Control-1.1.1-linux-x64.AppImage`, `.tar.gz` |
-            | Linux arm64 | `MOMENTUM-4-Control-1.1.1-linux-arm64.AppImage`, `.tar.gz` |
+            | Windows 10/11 x64 | `MOMENTUM-4-Control-1.1.2-windows-x64-setup.exe`, `m4ctl.exe` |
+            | macOS 12+ Apple Silicon | `MOMENTUM-4-Control-1.1.2-macos-arm64.dmg` |
+            | macOS 12+ Intel | `MOMENTUM-4-Control-1.1.2-macos-x64.dmg` |
+            | Linux x64 | `MOMENTUM-4-Control-1.1.2-linux-x64.AppImage`, `.tar.gz` |
+            | Linux arm64 | `MOMENTUM-4-Control-1.1.2-linux-arm64.AppImage`, `.tar.gz` |
 
             Builds are unsigned. Windows SmartScreen will warn on first launch; on macOS right-click the app and choose **Open**. macOS will ask for Bluetooth access - allow it. On Linux the headphones must be paired and `bluetoothd` must be running.
 
             ## Fixed
 
-            - The window is no longer shorter than the page on macOS and Windows, so the bottom of the last card is no longer cut off. The app measures the active tab and adjusts its own height until the content fits, whatever size the platform reports.
+            - The bottom edge of the last card is no longer clipped by a pixel or two: the window keeps a small margin below the page, so the border and the rounded corner are always fully visible.
+            - The window is no longer shorter than the page on macOS and Windows. The app measures the active tab and adjusts its own height until the content fits, whatever size the platform reports.
             - The window fits the active tab content, so there is no empty space below the cards. Tabs taller than the screen scroll inside the pane and show a slim scrollbar.
             - Connection status is now human-readable instead of showing a raw error (`Error: connect`). The technical reason is still available on hover and in the Diagnostics tab.
             - Automatic reconnect no longer flickers between "Connecting..." and "Connection failed" and no longer spams the log; silent retries keep the status stable and duplicate errors are logged once.
