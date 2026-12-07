@@ -38,7 +38,6 @@ pub fn built_in() -> Vec<EqPreset> {
         built_in: true,
     };
     vec![
-        preset("Neutral", [0, 0, 0, 0, 0]),
         preset("Music", [30, 10, 0, 10, 20]),
         preset("Movie", [40, 15, 0, 10, 0]),
         preset("Voice", [-30, -10, 25, 20, 0]),

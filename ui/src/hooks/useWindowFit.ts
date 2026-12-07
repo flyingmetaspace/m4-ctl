@@ -185,12 +185,17 @@ async function resize(
  * positioned (see `.app-shell`): the scroller is the only flexible part of the
  * page, so the height its content wants is all that is needed.
  *
+ * `fitHeight` is false for every tab but the main one: the window size is
+ * pinned to the Controls page, and taller tabs scroll inside the pane instead
+ * of resizing the window on every tab switch.
+ *
  * `deps` names what swaps the content, typically the active tab: the effect
  * re-runs so the new pane is watched too.
  */
 export function useWindowFit(
   shellRef: React.RefObject<HTMLElement | null>,
   scrollerRef: React.RefObject<HTMLElement | null>,
+  fitHeight: boolean,
   deps: React.DependencyList,
 ) {
   const queue = React.useRef(Promise.resolve());
@@ -203,6 +208,14 @@ export function useWindowFit(
 
     // A new tab opens at its top even if the previous pane was scrolled down.
     scroller.scrollTop = 0;
+
+    // Only the main tab decides the window height. Every other tab keeps the
+    // current window size and scrolls its own pane, so switching tabs never
+    // resizes the window.
+    if (!fitHeight) {
+      shell.setAttribute("data-clipped", "");
+      return;
+    }
 
     // One resize at a time: each run reads the window the previous one left.
     const fit = () => {

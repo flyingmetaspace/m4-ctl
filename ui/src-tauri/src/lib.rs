@@ -59,8 +59,12 @@ pub fn run() {
         .ok();
     let subscriber = tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,m4_transport=debug")),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                // Commands (m4_core) and the transport are the two halves of a
+                // protocol problem, so both are on by default: the file log is
+                // the only way to see them in a release build.
+                tracing_subscriber::EnvFilter::new("info,m4_core=debug,m4_transport=debug")
+            }),
         )
         .with_writer(file_writer(file))
         .finish();

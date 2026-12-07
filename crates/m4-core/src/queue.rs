@@ -97,6 +97,10 @@ impl GaiaQueue {
         payload: &[u8],
     ) -> Result<Frame, CoreError> {
         if !self.policy.is_allowed(command) {
+            tracing::warn!(
+                command = command.name,
+                "refused by policy: the command is blocked"
+            );
             return Err(CoreError::CommandNotAllowed(command.name));
         }
         if let Some(expected) = command.request_length {
@@ -115,15 +119,47 @@ impl GaiaQueue {
             1
         };
         let _guard = self.gate.lock().await;
+        let started = tokio::time::Instant::now();
         let mut last_error = None;
         for attempt in 0..attempts {
             match self.send_once(command, payload).await {
-                Ok(frame) => return Ok(frame),
+                Ok(frame) => {
+                    // One line per completed command: this is the log that shows
+                    // what the app actually did to the headset, and how fast.
+                    tracing::debug!(
+                        command = command.name,
+                        id = format_args!("{:04X}", command.command.0),
+                        payload = format_args!("{:02X?}", payload),
+                        reply = format_args!("{:02X?}", frame.payload),
+                        attempt,
+                        elapsed_ms = started.elapsed().as_millis(),
+                        "ok"
+                    );
+                    return Ok(frame);
+                }
                 Err(CoreError::Timeout) if attempt + 1 < attempts => {
+                    tracing::debug!(
+                        command = command.name,
+                        id = format_args!("{:04X}", command.command.0),
+                        attempt,
+                        elapsed_ms = started.elapsed().as_millis(),
+                        "timeout, retrying"
+                    );
                     last_error = Some(CoreError::Timeout);
                     continue;
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    tracing::warn!(
+                        command = command.name,
+                        id = format_args!("{:04X}", command.command.0),
+                        payload = format_args!("{:02X?}", payload),
+                        attempt,
+                        elapsed_ms = started.elapsed().as_millis(),
+                        error = %error,
+                        "failed"
+                    );
+                    return Err(error);
+                }
             }
         }
         Err(last_error.unwrap_or(CoreError::Timeout))

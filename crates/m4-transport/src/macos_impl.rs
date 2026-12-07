@@ -227,44 +227,91 @@ fn bluetooth_thread(
     let mut channel: Option<Retained<IOBluetoothRFCOMMChannel>> = None;
 
     loop {
-        match commands.try_recv() {
-            Ok(Command::Connect { address, reply }) => {
-                let result = open_channel(&address, &delegate).map(|opened| {
-                    channel = Some(opened);
-                    alive.store(true, Ordering::SeqCst);
-                });
-                let _ = reply.send(result);
-            }
-            Ok(Command::Send { bytes, reply }) => {
-                let result = match channel.as_ref() {
-                    Some(channel) => write_all(channel, &bytes),
-                    None => Err(TransportError::Io("channel not open".into())),
-                };
-                let _ = reply.send(result);
-            }
-            Ok(Command::Close { reply }) => {
-                if let Some(channel) = channel.take() {
-                    unsafe { channel.closeChannel() };
-                }
-                alive.store(false, Ordering::SeqCst);
-                let _ = reply.send(());
-            }
-            Err(std_mpsc::TryRecvError::Empty) => {}
-            Err(std_mpsc::TryRecvError::Disconnected) => {
+        let command = match wait_for_command(&commands, channel.is_some()) {
+            Ok(command) => command,
+            // The run loop already ran for this interval; check again.
+            Err(std_mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std_mpsc::RecvTimeoutError::Disconnected) => {
                 if let Some(channel) = channel.take() {
                     unsafe { channel.closeChannel() };
                 }
                 alive.store(false, Ordering::SeqCst);
                 return;
             }
-        }
+        };
 
-        // Pump the run loop so delegate callbacks (incoming data) are delivered
-        // even while the command queue is idle.
-        let mode = unsafe { core_foundation::runloop::kCFRunLoopDefaultMode };
-        let _ =
-            core_foundation::runloop::CFRunLoop::run_in_mode(mode, Duration::from_millis(20), true);
+        match command {
+            Command::Connect { address, reply } => {
+                let result = open_channel(&address, &delegate).map(|opened| {
+                    channel = Some(opened);
+                    alive.store(true, Ordering::SeqCst);
+                });
+                let _ = reply.send(result);
+            }
+            Command::Send { bytes, reply } => {
+                let result = match channel.as_ref() {
+                    Some(channel) => write_all(channel, &bytes),
+                    None => Err(TransportError::Io("channel not open".into())),
+                };
+                let _ = reply.send(result);
+            }
+            Command::Close { reply } => {
+                if let Some(channel) = channel.take() {
+                    unsafe { channel.closeChannel() };
+                }
+                alive.store(false, Ordering::SeqCst);
+                let _ = reply.send(());
+            }
+        }
     }
+}
+
+/// How long the Bluetooth thread may sleep between command checks. Also bounds
+/// how long a queued command waits; incoming data still wakes the loop sooner.
+const COMMAND_POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+/**
+ * Wait for the next command while keeping the run loop alive.
+ *
+ * Delegate callbacks (incoming RFCOMM data) only fire from this thread's run
+ * loop, so it has to keep turning. But while no channel is open the run loop
+ * has no sources and returns immediately, so pumping it in a loop spins a core
+ * at 100% CPU. Both cases are handled here: with an open channel the run loop
+ * blocks for the interval by itself; without one this waits on the command
+ * channel for the same interval, which costs nothing.
+ */
+fn wait_for_command(
+    commands: &std_mpsc::Receiver<Command>,
+    channel_open: bool,
+) -> Result<Command, std_mpsc::RecvTimeoutError> {
+    if !channel_open {
+        return commands
+            .recv()
+            .map_err(|_| std_mpsc::RecvTimeoutError::Disconnected);
+    }
+
+    let started = Instant::now();
+    pump_run_loop(COMMAND_POLL_INTERVAL);
+    let spent = started.elapsed();
+    // The run loop waited out the interval, so it has live sources; just pump
+    // again next round.
+    if spent + Duration::from_millis(2) >= COMMAND_POLL_INTERVAL {
+        return Err(std_mpsc::RecvTimeoutError::Timeout);
+    }
+    // It returned early (no source to wait on): sleep for the remainder
+    // instead of spinning.
+    commands.recv_timeout(COMMAND_POLL_INTERVAL.saturating_sub(spent))
+}
+
+/// Run the current thread's run loop for up to `timeout`, returning early only
+/// when there is work to do. Delegate callbacks (incoming RFCOMM data) fire
+/// from here.
+fn pump_run_loop(timeout: Duration) {
+    if timeout.is_zero() {
+        return;
+    }
+    let mode = unsafe { core_foundation::runloop::kCFRunLoopDefaultMode };
+    let _ = core_foundation::runloop::CFRunLoop::run_in_mode(mode, timeout, false);
 }
 
 fn open_channel(
@@ -284,9 +331,7 @@ fn open_channel(
 
     let deadline = Instant::now() + SDP_TIMEOUT;
     while Instant::now() < deadline {
-        let mode = unsafe { core_foundation::runloop::kCFRunLoopDefaultMode };
-        let _ =
-            core_foundation::runloop::CFRunLoop::run_in_mode(mode, Duration::from_millis(50), true);
+        pump_run_loop(Duration::from_millis(50));
         if unsafe { device_ref.getLastServicesUpdate() }.is_some() {
             break;
         }
@@ -348,12 +393,7 @@ fn open_channel(
                         "RFCOMM {address} channel {channel_id} open timed out"
                     )));
                 }
-                let mode = unsafe { core_foundation::runloop::kCFRunLoopDefaultMode };
-                let _ = core_foundation::runloop::CFRunLoop::run_in_mode(
-                    mode,
-                    Duration::from_millis(50),
-                    true,
-                );
+                pump_run_loop(Duration::from_millis(50));
                 if unsafe { channel.isOpen() } {
                     delegate.cancel_open();
                     tracing::info!(address, channel_id, "macOS: RFCOMM channel is open");

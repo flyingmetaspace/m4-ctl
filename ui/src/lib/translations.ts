@@ -57,8 +57,6 @@ export const translations = {
     diagnostics: "Diagnostics",
     // Equalizer
     soundMode: "Sound mode",
-    soundModeHint:
-      "A preset is just an EQ curve. Neutral and Podcast switch the equalizer off, so the curve no longer applies.",
     customPreset: "custom",
     neutral: "Neutral",
     equalizerMode: "Equalizer",
@@ -68,12 +66,6 @@ export const translations = {
     savePreset: "Save preset",
     deletePreset: "Delete preset",
     presetName: "Preset name",
-    soundCheck: "Sound check",
-    soundCheckIntro: "Compare +2 dB against −2 dB on each range using your own music.",
-    soundCheckA: "Listen A (+2 dB)",
-    soundCheckB: "Listen B (−2 dB)",
-    soundCheckContinue: "Continue",
-    soundCheckFinished: "Done",
     customCurve: "Custom curve",
     // Behavior
     behavior: "Behavior",
@@ -157,8 +149,6 @@ export const translations = {
     devices: "Устройства",
     diagnostics: "Диагностика",
     soundMode: "Режим звука",
-    soundModeHint:
-      "Пресет — это просто кривая эквалайзера. «Нейтральный» и «Подкаст» выключают эквалайзер, и кривая перестаёт действовать.",
     customPreset: "свой",
     neutral: "Нейтральный",
     equalizerMode: "Эквалайзер",
@@ -168,12 +158,6 @@ export const translations = {
     savePreset: "Сохранить пресет",
     deletePreset: "Удалить пресет",
     presetName: "Название пресета",
-    soundCheck: "Проверка звука",
-    soundCheckIntro: "Сравните +2 дБ и −2 дБ на каждом диапазоне на своей музыке.",
-    soundCheckA: "Слушать A (+2 дБ)",
-    soundCheckB: "Слушать B (−2 дБ)",
-    soundCheckContinue: "Далее",
-    soundCheckFinished: "Готово",
     customCurve: "Своя кривая",
     behavior: "Поведение",
     onHead: "Определение на голове",

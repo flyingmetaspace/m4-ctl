@@ -286,15 +286,14 @@ export function Equalizer({
           <SelectContent>
             <SelectItem value="mode:neutral">{t.neutral}</SelectItem>
             <SelectItem value="mode:podcast">{t.podcast}</SelectItem>
-            <SelectItem value="mode:custom">{t.customCurve}</SelectItem>
             {presets.map((preset) => (
               <SelectItem key={preset.name} value={`preset:${preset.name}`}>
                 {preset.built_in ? preset.name : `${preset.name} · ${t.customPreset}`}
               </SelectItem>
             ))}
+            <SelectItem value="mode:custom">{t.customCurve}</SelectItem>
           </SelectContent>
         </Select>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">{t.soundModeHint}</p>
       </div>
 
       <div className="flex gap-2">
@@ -328,62 +327,3 @@ export function Equalizer({
   );
 }
 
-/** Local A/B sound check. */
-export function SoundCheck({ t }: { t: Translations }) {
-  const [check, setCheck] = React.useState<{
-    stage: string;
-    candidate_a: number[];
-    candidate_b: number[];
-  } | null>(null);
-  const [message, setMessage] = React.useState("");
-
-  async function start() {
-    try {
-      setCheck(await api.soundCheck());
-      setMessage("");
-    } catch (error) {
-      setMessage(String(error));
-    }
-  }
-
-  async function listen(gains: number[]) {
-    try {
-      await api.setEqGains(gains);
-    } catch (error) {
-      setMessage(String(error));
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-xs leading-relaxed text-muted-foreground">{t.soundCheckIntro}</p>
-      {check ? (
-        <div className="animate-scale-in flex flex-col gap-2 rounded-xl border border-border/60 bg-background/40 p-3">
-          <span className="label-caps">{check.stage}</span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1"
-              onClick={() => listen(check.candidate_a)}
-            >
-              {t.soundCheckA}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1"
-              onClick={() => listen(check.candidate_b)}
-            >
-              {t.soundCheckB}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      <Button size="sm" onClick={start}>
-        {t.soundCheck}
-      </Button>
-      {message ? <p className="text-xs text-destructive">{message}</p> : null}
-    </div>
-  );
-}

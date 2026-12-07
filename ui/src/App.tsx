@@ -36,7 +36,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Equalizer, SoundCheck } from "@/components/Equalizer";
+import { Equalizer } from "@/components/Equalizer";
 import { Behavior, Devices } from "@/components/Panels";
 import { cn } from "@/lib/utils";
 import { translations, type Language } from "@/lib/translations";
@@ -100,12 +100,15 @@ function StatusDot({ status }: { status: string }) {
 function NoiseBalance({
   level,
   disabled,
+  inactive,
   ancLabel,
   transparencyLabel,
   onCommit,
 }: {
   level: number;
   disabled: boolean;
+  /** Pinned to the centre and greyed out (Adaptive chooses its own mix). */
+  inactive: boolean;
   ancLabel: string;
   transparencyLabel: string;
   onCommit: (level: number) => void;
@@ -126,8 +129,8 @@ function NoiseBalance({
     setLocal(raw);
   }, [raw, dragging]);
 
-  const anc = local < 50 ? (50 - local) * 2 : 0;
-  const transparency = local > 50 ? (local - 50) * 2 : 0;
+  const anc = inactive ? 0 : local < 50 ? (50 - local) * 2 : 0;
+  const transparency = inactive ? 0 : local > 50 ? (local - 50) * 2 : 0;
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border/60 bg-background/40 px-3 py-3">
@@ -135,7 +138,7 @@ function NoiseBalance({
         <span
           className={cn(
             "text-xs tabular transition-colors duration-200",
-            anc > 0 ? "font-medium text-foreground" : "text-muted-foreground",
+            !inactive && anc > 0 ? "font-medium text-foreground" : "text-muted-foreground",
           )}
         >
           {ancLabel} {anc}%
@@ -143,7 +146,9 @@ function NoiseBalance({
         <span
           className={cn(
             "text-xs tabular transition-colors duration-200",
-            transparency > 0 ? "font-medium text-foreground" : "text-muted-foreground",
+            !inactive && transparency > 0
+              ? "font-medium text-foreground"
+              : "text-muted-foreground",
           )}
         >
           {transparency}% {transparencyLabel}
@@ -156,6 +161,7 @@ function NoiseBalance({
         max={100}
         step={1}
         disabled={disabled}
+        inactive={inactive}
         onPointerDown={() => {
           if (!disabled) setDragging(true);
         }}
@@ -199,7 +205,8 @@ export default function App() {
   // The page shell and the tab pane: the window is sized to their content.
   const shellRef = React.useRef<HTMLDivElement>(null);
   const scrollerRef = React.useRef<HTMLDivElement>(null);
-  useWindowFit(shellRef, scrollerRef, [tab]);
+  // The window keeps the height of the main tab; every other tab scrolls.
+  useWindowFit(shellRef, scrollerRef, tab === "controls", [tab]);
   const [exporting, setExporting] = React.useState(false);
   const [exportStatus, setExportStatus] = React.useState<{ ok: boolean; text: string } | null>(
     null,
@@ -373,7 +380,10 @@ export default function App() {
             })}
           </TabsList>
 
-          <div ref={scrollerRef} className="no-scrollbar relative min-h-0 flex-1 overflow-y-auto">
+          <div
+            ref={scrollerRef}
+            className="app-scroll relative min-h-0 flex-1 overflow-y-scroll"
+          >
             {/* Controls */}
             <TabsContent value="controls" className="flex flex-col gap-3">
               <Card className="animate-fade-up [animation-delay:40ms]">
@@ -409,6 +419,7 @@ export default function App() {
                     // Adaptive picks its own mix; the headset ignores (and the
                     // official app hides) a manual ANC/transparency balance.
                     disabled={busyOrOffline || mode === "adaptive"}
+                    inactive={mode === "adaptive"}
                     ancLabel={t.ancLabel}
                     transparencyLabel={t.transparencyLabel}
                     onCommit={(value) => void run(`${value}`, () => api.setStrength(100 - value))}
@@ -473,8 +484,6 @@ export default function App() {
                           void run(`preset ${name}`, () => api.applyPreset(name))
                         }
                       />
-                      <Separator />
-                      <SoundCheck t={t} />
                     </div>
                   ) : (
                     <p className="text-xs text-muted-foreground">{t.empty}</p>
