@@ -18,6 +18,12 @@ export function useHeadphones(t: Translations) {
   const [log, setLog] = React.useState<string[]>([]);
   const [working, setWorking] = React.useState(false);
   const adjusting = React.useRef(false);
+  // The status poll runs outside the bridge, so it reads the current status
+  // from a ref instead of a stale effect closure.
+  const statusRef = React.useRef(status);
+  React.useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   const pushLog = (line: string) =>
     setLog((previous) => [...previous.slice(-199), `${new Date().toISOString()} ${line.slice(0, 4096)}`]);
@@ -62,6 +68,34 @@ export function useHeadphones(t: Translations) {
   }
 
   /**
+   * Battery and codec change while the app sits open (the codec is negotiated
+   * when audio starts), so they get their own cheap poll. `null` means the
+   * read failed: keep the previous value instead of blanking the header.
+   */
+  const vitalsPending = React.useRef(false);
+  const refreshVitals = React.useCallback(async () => {
+    if (vitalsPending.current) return;
+    vitalsPending.current = true;
+    try {
+      const vitals = await api.vitals();
+      setDeviceState((current) =>
+        current
+          ? {
+              ...current,
+              battery: vitals.battery ?? current.battery,
+              charging: vitals.charging ?? current.charging,
+              codec: vitals.codec ?? current.codec,
+            }
+          : current,
+      );
+    } catch {
+      // The status poll reports a dropped channel; one failed read is not fatal.
+    } finally {
+      vitalsPending.current = false;
+    }
+  }, []);
+
+  /**
    * `quiet` is an automatic retry: the headline stays "can't reach" instead of
    * flipping to "connecting" every few seconds, and nothing spins or is logged.
    */
@@ -101,6 +135,49 @@ export function useHeadphones(t: Translations) {
     }, 10_000);
     return () => window.clearInterval(timer);
   }, [status]);
+
+  React.useEffect(() => {
+    if (status !== "connected") return;
+    const timer = window.setInterval(() => {
+      if (bridge.hasPending()) return;
+      void refreshVitals();
+    }, 5_000);
+    return () => window.clearInterval(timer);
+  }, [status, refreshVitals]);
+
+  // The host knows whether the Bluetooth link is still up. Asking it is cheap
+  // and catches a headset that was switched off long before the next full
+  // snapshot would time out.
+  const probing = React.useRef(false);
+  React.useEffect(() => {
+    const timer = window.setInterval(async () => {
+      if (probing.current || bridge.hasPending()) return;
+      probing.current = true;
+      try {
+        const reply = await api.status();
+        if (reply.status === "connected") {
+          setStatus("connected");
+          setStatusText("");
+        } else if (reply.status === "connecting") {
+          setStatus("connecting");
+          setStatusText("");
+        } else if (reply.status === "error") {
+          setStatus("error");
+          setStatusText(reply.error ?? "");
+        } else if (statusRef.current === "connected") {
+          // The host holds no session (a failed command dropped it): do not
+          // keep claiming "connected" until the next snapshot notices.
+          setStatus("error");
+          setStatusText("");
+        }
+      } catch {
+        // The host is restarting; the snapshot path will report the failure.
+      } finally {
+        probing.current = false;
+      }
+    }, 2_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   React.useEffect(() => {
     if (status !== "error") return;

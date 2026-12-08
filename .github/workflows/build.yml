@@ -333,6 +333,18 @@ jobs:
 
             ## Fixed
 
+            - The window no longer jumps when switching tabs. It is sized once on
+              launch and stays put; a taller tab scrolls inside its pane.
+            - The connection status now follows the headphones. Switching them off
+              is reported within a couple of seconds instead of the app staying on
+              "Connected" until a read timed out, and they are picked up again
+              automatically when switched on.
+            - Battery and codec refresh every five seconds while connected, so the
+              codec follows the stream that is actually playing instead of the
+              value the headphones remember from an earlier session (which is how
+              a codec the PC never uses, such as aptX, could be shown). Both fall
+              back to "Unknown" as soon as the headphones are gone instead of
+              showing the last reading from a finished session.
             - Switching the headphones off and on again while the app was open left
               it stuck on a dead Bluetooth channel. A dropped channel is now
               detected immediately instead of waiting out every reply timeout, and
@@ -343,6 +355,7 @@ jobs:
               hanging indefinitely on a powered-off headset.
             - Equalizer bands can be dragged again. The sliders used to snap back
               to the old value mid-drag.
+            - The main scrollbar is thinner.
 
             ## Added
 

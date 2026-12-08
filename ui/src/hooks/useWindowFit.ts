@@ -181,25 +181,26 @@ async function resize(
 }
 
 /**
- * Keeps the window exactly as tall as the page. `shell` and `scroller` must be
- * positioned (see `.app-shell`): the scroller is the only flexible part of the
- * page, so the height its content wants is all that is needed.
+ * Sizes the window once, to the page it opens on. `shell` and `scroller` must
+ * be positioned (see `.app-shell`): the scroller is the only flexible part of
+ * the page, so the height its content wants is all that is needed.
  *
- * `fitHeight` is false for every tab but the main one: the window size is
- * pinned to the Controls page, and taller tabs scroll inside the pane instead
- * of resizing the window on every tab switch.
+ * Later tab switches never resize the window: a taller tab scrolls inside the
+ * pane, a shorter one simply leaves the shell at viewport height. Re-fitting on
+ * every switch made the app jump between heights (and on macOS animated the
+ * window frame), which is exactly what this avoids.
  *
- * `deps` names what swaps the content, typically the active tab: the effect
- * re-runs so the new pane is watched too.
+ * `deps` names what swaps the content, typically the active tab.
  */
 export function useWindowFit(
   shellRef: React.RefObject<HTMLElement | null>,
   scrollerRef: React.RefObject<HTMLElement | null>,
-  fitHeight: boolean,
   deps: React.DependencyList,
 ) {
   const queue = React.useRef(Promise.resolve());
   const offset = React.useRef(0);
+  // The window height is chosen on the first tab and then kept.
+  const sized = React.useRef(false);
 
   React.useLayoutEffect(() => {
     const shell = shellRef.current;
@@ -209,51 +210,92 @@ export function useWindowFit(
     // A new tab opens at its top even if the previous pane was scrolled down.
     scroller.scrollTop = 0;
 
-    // Only the main tab decides the window height. Every other tab keeps the
-    // current window size and scrolls its own pane, so switching tabs never
-    // resizes the window.
-    if (!fitHeight) {
-      shell.setAttribute("data-clipped", "");
-      return;
-    }
-
-    // One resize at a time: each run reads the window the previous one left.
-    const fit = () => {
+    // The overflow flag follows the content for the life of the app: the log
+    // grows, a card appears, the locale changes. Without it the shell would
+    // grow past the fixed window and the pane could not scroll.
+    const updateClip = () => {
       const natural = naturalHeight(shell, scroller);
-      queue.current = queue.current
-        .then(() => resize(shell, natural, offset))
-        .catch(() => {
-          // Not inside Tauri: keep a viewport-sized page that scrolls inside.
-          shell.setAttribute("data-clipped", "");
-        });
+      shell.toggleAttribute("data-clipped", natural + SLACK > window.innerHeight + 0.5);
     };
+    updateClip();
 
-    // Coalesce bursts (log lines, layout reports) into one fit per frame.
-    let frame = 0;
-    const schedule = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        fit();
+    let clipFrame = 0;
+    const scheduleClip = () => {
+      if (clipFrame) return;
+      clipFrame = requestAnimationFrame(() => {
+        clipFrame = 0;
+        updateClip();
       });
     };
+    const clipObserver = new ResizeObserver(scheduleClip);
+    clipObserver.observe(scroller);
+    for (const pane of Array.from(scroller.children)) clipObserver.observe(pane);
+    const clipMutations = new MutationObserver(scheduleClip);
+    clipMutations.observe(scroller, { childList: true, subtree: true, characterData: true });
+    window.addEventListener("resize", scheduleClip);
 
-    // Content can grow after the first fit (devices, log, locale, fonts) and
-    // the window can be resized from the outside (OS clamping, docking).
-    const observer = new ResizeObserver(schedule);
-    observer.observe(shell);
-    for (const pane of Array.from(scroller.children)) observer.observe(pane);
-    const mutations = new MutationObserver(schedule);
-    mutations.observe(shell, { childList: true, subtree: true, characterData: true });
-    window.addEventListener("resize", schedule);
-    void document.fonts?.ready.then(schedule);
+    // The window itself is sized once, on the first tab. Later tab switches and
+    // content changes never move it; a taller pane scrolls instead.
+    let fitFrame = 0;
+    let freeze = 0;
+    let fitObserver: ResizeObserver | null = null;
+    let fitMutations: MutationObserver | null = null;
+    let scheduleFit: (() => void) | null = null;
 
-    fit();
+    if (!sized.current) {
+      sized.current = true;
+
+      // One resize at a time: each run reads the window the previous one left.
+      const fit = () => {
+        const natural = naturalHeight(shell, scroller);
+        queue.current = queue.current
+          .then(() => resize(shell, natural, offset))
+          .catch(() => {
+            // Not inside Tauri: keep a viewport-sized page that scrolls inside.
+            shell.setAttribute("data-clipped", "");
+          });
+      };
+
+      // Coalesce bursts (log lines, layout reports) into one fit per frame.
+      const schedule = () => {
+        if (fitFrame) return;
+        fitFrame = requestAnimationFrame(() => {
+          fitFrame = 0;
+          fit();
+        });
+      };
+      scheduleFit = schedule;
+
+      // Content can grow after the first fit (fonts, the first state read) and
+      // the window can be resized from the outside (OS clamping, docking).
+      // Follow that briefly so the opening tab is measured correctly, then
+      // freeze: a late log line or locale change must not move the window.
+      fitObserver = new ResizeObserver(schedule);
+      fitObserver.observe(shell);
+      for (const pane of Array.from(scroller.children)) fitObserver.observe(pane);
+      fitMutations = new MutationObserver(schedule);
+      fitMutations.observe(shell, { childList: true, subtree: true, characterData: true });
+      window.addEventListener("resize", schedule);
+      void document.fonts?.ready.then(schedule);
+      freeze = window.setTimeout(() => {
+        fitObserver?.disconnect();
+        fitMutations?.disconnect();
+        window.removeEventListener("resize", schedule);
+      }, 2000);
+
+      fit();
+    }
+
     return () => {
-      if (frame) cancelAnimationFrame(frame);
-      observer.disconnect();
-      mutations.disconnect();
-      window.removeEventListener("resize", schedule);
+      if (clipFrame) cancelAnimationFrame(clipFrame);
+      clipObserver.disconnect();
+      clipMutations.disconnect();
+      window.removeEventListener("resize", scheduleClip);
+      if (fitFrame) cancelAnimationFrame(fitFrame);
+      window.clearTimeout(freeze);
+      fitObserver?.disconnect();
+      fitMutations?.disconnect();
+      if (scheduleFit) window.removeEventListener("resize", scheduleFit);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);

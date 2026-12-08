@@ -102,6 +102,20 @@ async fn snapshot_reads_a_scripted_device() {
 }
 
 #[tokio::test]
+async fn vitals_read_battery_and_codec() {
+    let device = Scripted::new();
+    device.answer();
+    let service = device.service();
+    let vitals = service.read_vitals().await;
+
+    assert_eq!(vitals.battery_percent, Some(88));
+    assert_eq!(
+        vitals.codec,
+        Some(crate::protocol::codecs::BluetoothCodec::AptXHd)
+    );
+}
+
+#[tokio::test]
 async fn unverified_models_are_read_only() {
     let device = Scripted::new();
     device.answer();

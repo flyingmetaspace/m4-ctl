@@ -115,6 +115,7 @@ pub fn run() {
             commands::connect,
             commands::disconnect,
             commands::get_snapshot,
+            commands::get_vitals,
             commands::get_status,
             commands::set_mode,
             commands::set_strength,

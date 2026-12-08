@@ -74,9 +74,33 @@ pub async fn get_snapshot(app: Shared<'_>) -> Result<StateReply, String> {
     read(&app).await
 }
 
+/// Battery, charging and codec only. Polled often by the UI so the header does
+/// not show the values from the moment the app connected forever.
+#[tauri::command]
+pub async fn get_vitals(app: Shared<'_>) -> Result<model::VitalsJson, String> {
+    let app = app.inner().clone();
+    let Some(service) = app.service.lock().await.clone() else {
+        return Err("not connected".into());
+    };
+    let vitals = service.read_vitals().await;
+    // A read can race with the headset switching off; do not report the last
+    // values as fresh if the channel died while they were being read.
+    if service.queue().is_alive_now() == Some(false) {
+        app.mark_lost().await;
+        return Err("transport I/O failed: headset disconnected".into());
+    }
+    Ok(model::vitals(&vitals))
+}
+
 #[tauri::command]
 pub async fn get_status(app: Shared<'_>) -> Result<StatusJson, String> {
     let state = app.inner().clone();
+    // Checking the live transport turns "connected" into "can't reach" as soon
+    // as the headset is switched off, instead of after the next slow read
+    // times out (or a reconnect attempt gives up).
+    if *state.status.lock().await == Status::Connected {
+        state.mark_lost().await;
+    }
     let status = format!("{:?}", *state.status.lock().await).to_lowercase();
     let error = state.last_error.lock().await.clone();
     Ok(StatusJson { status, error })

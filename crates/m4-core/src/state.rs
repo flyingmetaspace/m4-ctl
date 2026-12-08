@@ -129,6 +129,15 @@ pub struct DeviceInfo {
     pub firmware: FirmwareVersion,
 }
 
+/// The values that change while the headset is connected and are refreshed
+/// often: battery, charging and the codec currently in use.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Vitals {
+    pub battery_percent: Option<u8>,
+    pub charging: Option<bool>,
+    pub codec: Option<BluetoothCodec>,
+}
+
 /// Everything the app knows about the headset at one instant.
 #[derive(Debug, Clone, Default)]
 pub struct HeadsetState {

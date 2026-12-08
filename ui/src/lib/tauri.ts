@@ -83,6 +83,13 @@ export interface StatusReply {
   error: string | null;
 }
 
+/** The frequently refreshed slice of the device state. */
+export interface Vitals {
+  battery: number | null;
+  charging: boolean | null;
+  codec: string | null;
+}
+
 export interface PresetJson {
   name: string;
   gains: number[];
@@ -131,6 +138,7 @@ export const api = {
   connect: () => invoke<StateReply>("connect"),
   disconnect: () => invoke<null>("disconnect"),
   snapshot: () => invoke<StateReply>("get_snapshot"),
+  vitals: () => invoke<Vitals>("get_vitals"),
   status: () => invoke<StatusReply>("get_status"),
   setMode: (mode: NoiseMode) => invoke<StateReply>("set_mode", { mode }),
   setStrength: (strength: number) => invoke<StateReply>("set_strength", { strength }),

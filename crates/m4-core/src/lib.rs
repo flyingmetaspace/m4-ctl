@@ -21,7 +21,7 @@ pub use snapshot_json::SnapshotJson;
 pub use sound_check::{SoundCheck, SoundCheckStage};
 pub use state::{
     BehaviorSetting, BehaviorState, ConnectionState, DeviceInfo, EqBand, EqualizerState,
-    HeadsetState, NoiseControlMode, NoiseControlState,
+    HeadsetState, NoiseControlMode, NoiseControlState, Vitals,
 };
 pub use zones::{LocationFix, SoundZone, ZoneData, ZoneStore, ZoneTracker};
 

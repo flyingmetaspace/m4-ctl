@@ -63,6 +63,28 @@ pub async fn list_paired_devices() -> Result<Vec<PairedDevice>, String> {
     }
 }
 
+/// Whether the operating system currently reports this device as connected.
+///
+/// The Bluetooth stack knows the link state the moment the headset is switched
+/// off, while an RFCOMM read can keep waiting for its timeout (up to a minute
+/// after system sleep). `None` means the platform has no cheap answer.
+pub async fn is_connected(address: &str) -> Option<bool> {
+    #[cfg(windows)]
+    {
+        // WinRT's `.get()` blocks; keep it off the async runtime.
+        let address = address.to_string();
+        tokio::task::spawn_blocking(move || windows_connected(&address).ok())
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = address;
+        None
+    }
+}
+
 /// Auto-connect target: the previously used address if still present,
 /// otherwise the only match, otherwise the first by name.
 pub async fn pick_headphones(preferred: Option<&str>) -> Result<Option<PairedDevice>, String> {
@@ -89,16 +111,7 @@ fn windows_list() -> Result<Vec<PairedDevice>, String> {
 
     let mut devices: Vec<PairedDevice> = Vec::new();
     for id in &found {
-        let Ok(id_string) = id.Id().map(|h| h.to_string()) else {
-            continue;
-        };
-        // The AQS id is `Bluetooth#Bluetooth<adapter>-<device>`. Mirror image
-        // Bluetooth device ids carry the device address in reverse colon form,
-        // and the trailing part is the one that answers RFCOMM.
-        let Some((_, pair)) = id_string.split_once('-') else {
-            continue;
-        };
-        let Ok(address) = normalize_address(pair) else {
+        let Some(address) = device_address(&id) else {
             continue;
         };
         let name = id.Name().map(|name| name.to_string()).unwrap_or_default();
@@ -107,6 +120,41 @@ fn windows_list() -> Result<Vec<PairedDevice>, String> {
     // Deterministic order for auto-selection.
     devices.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(devices)
+}
+
+/// The `AA:BB:CC:DD:EE:FF` address in a device id, if it has one.
+#[cfg(windows)]
+fn device_address(id: &windows::Devices::Enumeration::DeviceInformation) -> Option<String> {
+    let id_string = id.Id().ok()?.to_string();
+    // The AQS id is `Bluetooth#Bluetooth<adapter>-<device>`. Mirror image
+    // Bluetooth device ids carry the device address in reverse colon form,
+    // and the trailing part is the one that answers RFCOMM.
+    let (_, pair) = id_string.split_once('-')?;
+    normalize_address(pair).ok()
+}
+
+#[cfg(windows)]
+fn windows_connected(address: &str) -> Result<bool, String> {
+    use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice};
+
+    let hex: String = address.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    let value = u64::from_str_radix(&hex, 16)
+        .map_err(|_| format!("invalid Bluetooth address: {address}"))?;
+    // Resolving the address only works while the headset is reachable: a
+    // switched-off one fails with "the device is not ready for use". Note that
+    // the AQS "connected" selector is not trustworthy here; it keeps listing
+    // devices that have been off for a while.
+    let device = match BluetoothDevice::FromBluetoothAddressAsync(value)
+        .map_err(|error| error.to_string())?
+        .get()
+    {
+        Ok(device) => device,
+        Err(_) => return Ok(false),
+    };
+    let status = device
+        .ConnectionStatus()
+        .map_err(|error| error.to_string())?;
+    Ok(status == BluetoothConnectionStatus::Connected)
 }
 
 #[cfg(test)]

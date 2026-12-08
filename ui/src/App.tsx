@@ -205,8 +205,8 @@ export default function App() {
   // The page shell and the tab pane: the window is sized to their content.
   const shellRef = React.useRef<HTMLDivElement>(null);
   const scrollerRef = React.useRef<HTMLDivElement>(null);
-  // The window keeps the height of the main tab; every other tab scrolls.
-  useWindowFit(shellRef, scrollerRef, tab === "controls", [tab]);
+  // The window is sized once; every other tab scrolls inside the pane.
+  useWindowFit(shellRef, scrollerRef, [tab]);
   const [exporting, setExporting] = React.useState(false);
   const [exportStatus, setExportStatus] = React.useState<{ ok: boolean; text: string } | null>(
     null,
@@ -356,9 +356,17 @@ export default function App() {
             </div>
 
             <div className="mt-1 grid w-full grid-cols-3 gap-2 rounded-xl border border-border/60 bg-background/40 px-3 py-2">
-              <Meta label={t.battery} value={battery != null ? `${battery}%` : t.unknown} />
+              {/* Battery and codec are live values: never show the last reading
+                  from a session that has already ended. */}
+              <Meta
+                label={t.battery}
+                value={connected && battery != null ? `${battery}%` : t.unknown}
+              />
               <Meta label={t.firmware} value={deviceState?.firmware ?? t.unknown} />
-              <Meta label={t.codec} value={deviceState?.codec ?? t.unknown} />
+              <Meta
+                label={t.codec}
+                value={connected ? (deviceState?.codec ?? t.unknown) : t.unknown}
+              />
             </div>
           </CardContent>
         </Card>

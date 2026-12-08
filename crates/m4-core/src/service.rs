@@ -9,7 +9,7 @@ use crate::error::CoreError;
 use crate::gate::FeatureGate;
 use crate::state::{
     BehaviorSetting, BehaviorState, ConnectionState, HeadsetState, NoiseControlMode,
-    NoiseControlState,
+    NoiseControlState, Vitals,
 };
 use m4_protocol::codecs::anc::{
     AncModeWriteFormat, AntiWindMode, MODE_ADAPTIVE, MODE_ANTI_WIND, MODE_COMFORT,
@@ -99,6 +99,24 @@ impl Service {
             state.equalizer = client.equalizer(None, gate.bass_boost()).await.ok();
         }
         Ok(state)
+    }
+
+    /// The cheap periodic read: battery, charging and the codec in use. The
+    /// codec is negotiated when audio starts, so reading it only once at
+    /// connect can show the value from an earlier session (or another
+    /// multipoint device) until the next full snapshot.
+    pub async fn read_vitals(&self) -> Vitals {
+        let _guard = self.gate.lock().await;
+        let client = self.client();
+        Vitals {
+            battery_percent: client
+                .battery()
+                .await
+                .ok()
+                .and_then(|levels| levels.first().copied()),
+            charging: client.charging().await.ok(),
+            codec: client.codec().await.ok(),
+        }
     }
 
     fn ensure_writable(&self, what: &'static str) -> Result<(), CoreError> {

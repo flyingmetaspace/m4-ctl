@@ -116,6 +116,26 @@
   }
 
   /*
+   * Default scrollbar: thin, theme-coloured, no track. Kept inside this layer
+   * so `.app-scroll` below can win by specificity; an unlayered rule would beat
+   * every layered one no matter how specific.
+   */
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--muted-foreground) / 0.4);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground) / 0.6);
+  }
+
+  /*
    * Scroll panes: a slim, theme-coloured scrollbar with no track.
    *
    * `scrollbar-gutter: stable` reserves the bar's width on every tab, so the
@@ -126,14 +146,14 @@
    * floats on top of the content and does not reserve any space.
    */
   .app-scroll {
-    margin-right: -4px;
+    margin-right: -3px;
     scrollbar-gutter: stable;
     overscroll-behavior: contain;
   }
   .app-scroll::-webkit-scrollbar {
     display: block;
-    width: 4px;
-    height: 4px;
+    width: 3px;
+    height: 3px;
   }
   .app-scroll::-webkit-scrollbar-track {
     background: transparent;
@@ -177,21 +197,6 @@
   .tabular {
     font-variant-numeric: tabular-nums;
   }
-}
-
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.4);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.6);
 }
 
 @media (prefers-reduced-motion: reduce) {

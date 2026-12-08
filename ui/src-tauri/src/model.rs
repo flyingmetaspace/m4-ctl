@@ -13,6 +13,22 @@ pub struct StateReply {
     pub json: String,
 }
 
+/// The small, frequently refreshed slice of the snapshot.
+#[derive(Serialize)]
+pub struct VitalsJson {
+    battery: Option<u8>,
+    charging: Option<bool>,
+    codec: Option<String>,
+}
+
+pub fn vitals(vitals: &m4_core::state::Vitals) -> VitalsJson {
+    VitalsJson {
+        battery: vitals.battery_percent,
+        charging: vitals.charging,
+        codec: vitals.codec.map(|codec| codec.label().to_string()),
+    }
+}
+
 /// The UI works with the structured snapshot directly; serde shapes the
 /// `Option` fields and keeps unknown as `null`.
 pub fn snapshot(state: &HeadsetState) -> StateReply {

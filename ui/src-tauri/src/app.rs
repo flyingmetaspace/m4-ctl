@@ -26,6 +26,9 @@ pub struct App {
     connect_gate: Mutex<()>,
     pub status: Mutex<Status>,
     pub last_error: Mutex<Option<String>>,
+    /// Address of the session in `service`, so the OS can be asked whether the
+    /// headset is still connected without touching the RFCOMM channel.
+    pub address: Mutex<Option<String>>,
     pub last_state: Mutex<Option<HeadsetState>>,
     pub settings: Mutex<AppSettings>,
     pub presets: Mutex<PresetStore>,
@@ -44,6 +47,7 @@ impl App {
             connect_gate: Mutex::new(()),
             status: Mutex::new(Status::Idle),
             last_error: Mutex::new(None),
+            address: Mutex::new(None),
             last_state: Mutex::new(None),
             settings: Mutex::new(settings),
             presets: Mutex::new(presets),
@@ -85,8 +89,9 @@ impl App {
         let result = connect().await;
         let mut slot = self.service.lock().await;
         match result {
-            Ok(service) => {
+            Ok((service, address)) => {
                 *slot = Some(service.clone());
+                *self.address.lock().await = Some(address);
                 *self.status.lock().await = Status::Connected;
                 *self.last_error.lock().await = None;
                 self.push_log("connected").await;
@@ -140,15 +145,76 @@ impl App {
         if let Some(service) = self.service.lock().await.take() {
             service.queue().close().await;
         }
+        *self.address.lock().await = None;
         *self.status.lock().await = Status::Idle;
     }
 
     pub async fn remember(&self, state: &HeadsetState) {
         *self.last_state.lock().await = Some(state.clone());
     }
+
+    /// Drop the cached session once the headset is gone, and report the loss
+    /// straight away. Without this the UI keeps saying "connected" until the
+    /// next full read times out (which can take tens of seconds while the host
+    /// tries to reconnect).
+    ///
+    /// The OS is asked first: Windows reports the Bluetooth link as down the
+    /// moment the headset is switched off, while the RFCOMM channel can stay
+    /// silent until its read watchdog fires.
+    pub async fn mark_lost(&self) {
+        let Some(service) = self.service.lock().await.clone() else {
+            return;
+        };
+        let address = self.address.lock().await.clone();
+        let os_alive = match address {
+            Some(address) => m4_transport::discovery::is_connected(&address).await,
+            None => None,
+        };
+        // The OS answers "disconnected" the moment the headset is switched off.
+        // When it still reports a link, the channel itself decides (and a busy
+        // transport is given the benefit of the doubt: a read is in flight).
+        let alive = match os_alive {
+            Some(false) => false,
+            _ => service.queue().is_alive_now().unwrap_or(true),
+        };
+        if alive {
+            return;
+        }
+
+        // A connect may have installed a new session while the check ran; only
+        // take the slot if it still holds this dead one, and set the status
+        // while holding it so a concurrent connect cannot be overwritten.
+        {
+            let mut slot = self.service.lock().await;
+            if !slot
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, &service))
+            {
+                return;
+            }
+            slot.take();
+            *self.status.lock().await = Status::Error;
+        }
+
+        // `close` waits for the transport lock, which a timed-out read may hold
+        // for a while. The session is already out of the slot, so closing it in
+        // the background keeps the status poll responsive.
+        tauri::async_runtime::spawn(async move { service.queue().close().await });
+
+        let message = "transport I/O failed: headset disconnected";
+        let repeated = {
+            let mut last = self.last_error.lock().await;
+            let repeated = last.as_deref() == Some(message);
+            *last = Some(message.to_string());
+            repeated
+        };
+        if !repeated {
+            self.push_log(message).await;
+        }
+    }
 }
 
-async fn connect() -> Result<Arc<Service>, String> {
+async fn connect() -> Result<(Arc<Service>, String), String> {
     let device = m4_transport::discovery::pick_headphones(None)
         .await
         .map_err(|error| error.to_string())?
@@ -158,8 +224,9 @@ async fn connect() -> Result<Arc<Service>, String> {
         .connect()
         .await
         .map_err(|error| format!("connect {}: {error}", device.address))?;
-    Ok(Arc::new(Service::new(Arc::new(GaiaQueue::new(
+    let service = Arc::new(Service::new(Arc::new(GaiaQueue::new(
         transport,
         CommandPolicy::production(),
-    )))))
+    ))));
+    Ok((service, device.address))
 }

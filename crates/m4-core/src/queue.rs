@@ -90,6 +90,15 @@ impl GaiaQueue {
         self.transport.lock().await.is_alive()
     }
 
+    /// [`is_alive`](Self::is_alive) without waiting for a command that is in
+    /// flight: `None` means the transport is busy and cannot be inspected now.
+    pub fn is_alive_now(&self) -> Option<bool> {
+        self.transport
+            .try_lock()
+            .ok()
+            .map(|transport| transport.is_alive())
+    }
+
     /// Send a command and wait for its reply.
     pub async fn send(
         &self,
