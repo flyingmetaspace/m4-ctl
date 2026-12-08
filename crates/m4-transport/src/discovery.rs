@@ -71,12 +71,17 @@ pub async fn list_paired_devices() -> Result<Vec<PairedDevice>, String> {
 pub async fn is_connected(address: &str) -> Option<bool> {
     #[cfg(windows)]
     {
-        // WinRT's `.get()` blocks; keep it off the async runtime.
+        use std::time::Duration;
+
+        // WinRT's `.get()` blocks; keep it off the async runtime, and never let
+        // a wedged Bluetooth stack stall the status poll: a timeout falls back
+        // to the channel state, which is the safe answer.
         let address = address.to_string();
-        tokio::task::spawn_blocking(move || windows_connected(&address).ok())
+        let task = tokio::task::spawn_blocking(move || windows_connected(&address).ok());
+        tokio::time::timeout(Duration::from_millis(1500), task)
             .await
-            .ok()
-            .flatten()
+            .ok()?
+            .ok()?
     }
     #[cfg(not(windows))]
     {
