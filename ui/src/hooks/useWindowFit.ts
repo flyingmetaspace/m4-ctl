@@ -19,6 +19,11 @@ import {
 const SLACK = 3;
 /** How many times one resize may be corrected (some platforms cut the frame). */
 const MAX_PASSES = 4;
+/**
+ * Below this a width is a bad measurement (a minimized window reports 0×0), not
+ * a real window. The app is 440 px wide and not user-resizable.
+ */
+const MIN_WIDTH = 200;
 
 /**
  * Height the page needs: everything above the pane, the active pane itself,
@@ -91,8 +96,13 @@ async function resize(
   shell: HTMLElement,
   natural: number,
   offsetRef: React.MutableRefObject<number>,
+  widthRef: React.MutableRefObject<number>,
 ): Promise<void> {
   const appWindow = getCurrentWindow();
+  // A minimized window has no client area: reading its size and resizing from
+  // that answer collapsed the window to a sliver. Leave it alone until it is
+  // back on screen.
+  if (await appWindow.isMinimized().catch(() => false)) return;
   const monitor =
     (await currentMonitor().catch(() => null)) ?? (await primaryMonitor().catch(() => null));
   // Physical sizes must be divided by the CSS pixel ratio, and the page's own
@@ -107,7 +117,18 @@ async function resize(
   const hostMonitor =
     monitor && Math.abs(monitor.scaleFactor - scale) < 0.01 ? monitor : null;
   const innerSize = await appWindow.innerSize();
-  const width = innerSize.toLogical(scale).width;
+  // The width must survive every resize. `setSize(LogicalSize)` converts back
+  // with the window's own scale factor, so divide the physical width by that
+  // same factor. Using the page's ratio (which can lag behind a monitor change)
+  // or re-measuring after each fit let the two disagree and changed the width on
+  // every callback — the feedback loop that collapsed the window to a sliver.
+  const measuredWidth = innerSize.toLogical(await appWindow.scaleFactor()).width;
+  if (Number.isFinite(measuredWidth) && measuredWidth >= MIN_WIDTH) {
+    widthRef.current = measuredWidth;
+  }
+  const width = widthRef.current;
+  // No trustworthy width yet: keep the configured size rather than guess.
+  if (width < MIN_WIDTH) return;
 
   // `window.innerHeight` is the height the page really gets. `innerSize()` can
   // report the requested or outer size before macOS applies it, so correcting
@@ -199,6 +220,9 @@ export function useWindowFit(
 ) {
   const queue = React.useRef(Promise.resolve());
   const offset = React.useRef(0);
+  // The window width never changes (the app is not user-resizable); remember the
+  // first trustworthy measurement so no later fit can alter it.
+  const windowWidth = React.useRef(0);
   // The window height is chosen on the first tab and then kept.
   const sized = React.useRef(false);
 
@@ -249,7 +273,7 @@ export function useWindowFit(
       const fit = () => {
         const natural = naturalHeight(shell, scroller);
         queue.current = queue.current
-          .then(() => resize(shell, natural, offset))
+          .then(() => resize(shell, natural, offset, windowWidth))
           .catch(() => {
             // Not inside Tauri: keep a viewport-sized page that scrolls inside.
             shell.setAttribute("data-clipped", "");

@@ -333,8 +333,10 @@ jobs:
 
             ## Fixed
 
-            - The window no longer jumps when switching tabs. It is sized once on
-              launch and stays put; a taller tab scrolls inside its pane.
+            - The window no longer jumps when switching tabs, and it can no longer
+              collapse to a thin strip when the app starts while minimized or the
+              display scale changes. It is sized once on launch and stays put; a
+              taller tab scrolls inside its pane.
             - The connection status now follows the headphones. Switching them off
               is reported within a couple of seconds instead of the app staying on
               "Connected" until a read timed out, and they are picked up again
